@@ -13,13 +13,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add a reader that validates the environment, the `pg` client behind one `Database` type, and a helper that gives a test an in-memory database with the migrations applied. Record why the project uses Drizzle with `pg`.
 
 **Acceptance criteria:**
-- [ ] Reading the environment without `DATABASE_URL`, or with a secret shorter than 32 characters, throws an error that names the variable
-- [ ] A test obtains an in-memory database and runs a query through the `Database` type
-- [ ] No file outside `src/db/` imports `pg` or PGlite
+- [x] Reading the environment without `DATABASE_URL`, or with a secret shorter than 32 characters, throws an error that names the variable
+- [x] A test obtains an in-memory database and runs a query through the `Database` type
+- [x] No file outside `src/db/` imports `pg` or PGlite
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/env.test.ts src/db`
-- [ ] `pnpm check`
+- [x] Tests pass: `pnpm vitest run src/server/env.test.ts src/db`
+- [x] `pnpm check`
 
 **Dependencies:** None
 
