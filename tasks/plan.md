@@ -93,7 +93,7 @@ Every other library pattern is checked against its documentation in the task tha
 - [x] Task 13: Sign-in and setup pages
 - [x] Task 14: Rate limits on sign-in and enrolment
 - [x] Task 15: Browser tests for enrolment and sign-in
-- [ ] Task 16: Security headers
+- [x] Task 16: Security headers
 - [ ] Task 17: Passkey reset script
 
 #### Checkpoint 2: module complete

@@ -350,12 +350,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the script policy and, in production, strict transport security.
 
 **Acceptance criteria:**
-- [ ] Every response carries the headers listed in the spec
-- [ ] The public pages and the studio run with no policy violation in the console
-- [ ] Strict transport security is sent only in production
+- [x] Every response carries the headers listed in the spec
+- [x] The public pages and the studio run with no policy violation in the console
+- [x] Strict transport security is sent only in production
 
 **Verification:**
-- [ ] `pnpm test:e2e` (a headers test, and no console violations in any test)
+- [x] `pnpm test:e2e` (a headers test, and no console violations in any test)
 
 **Dependencies:** Task 15
 
