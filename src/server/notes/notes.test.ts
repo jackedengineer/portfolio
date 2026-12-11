@@ -161,6 +161,56 @@ describe("the notes repository", async () => {
       expect(await getNote(db, note.id)).toMatchObject({ body: "Written in the other tab.", version: 2 });
     });
 
+    // Saves that race each other are in e2e/numbering.spec.ts. This database has one connection, so nothing races here.
+
+    it("refuses an id that does not exist", async () => {
+      expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("saveDraft", () => {
+    const fields = (changes: Partial<DraftFields> = {}): DraftFields => ({
+      title: "A title",
+      summary: "A summary.",
+      topic: null,
+      project: null,
+      body: "Some text.",
+      ...changes,
+    });
+
+    it("stores the fields and raises the version by one", async () => {
+      const note = await createNote(db, {});
+      const now = new Date("2026-03-01T10:00:00Z");
+
+      const result = await saveDraft(db, {
+        id: note.id,
+        baseVersion: 1,
+        fields: fields({ topic: "Systems", project: "merge" }),
+        now,
+      });
+
+      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title", state: "draft" });
+      expect(await getNote(db, note.id)).toMatchObject({
+        title: "A title",
+        summary: "A summary.",
+        topic: "Systems",
+        project: "merge",
+        body: "Some text.",
+        version: 2,
+        updatedAt: now,
+      });
+    });
+
+    it("refuses a save made from an older version and leaves the stored text alone", async () => {
+      const note = await createNote(db, {});
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in the other tab." }) });
+
+      const stale = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in this tab." }) });
+
+      expect(stale).toEqual({ ok: false, reason: "conflict", currentVersion: 2 });
+      expect(await getNote(db, note.id)).toMatchObject({ body: "Written in the other tab.", version: 2 });
+    });
+
     it("lets only one of two saves made at once from the same version through", async () => {
       const note = await createNote(db, {});
 
@@ -252,89 +302,111 @@ describe("the notes repository", async () => {
           .from(revisions)
           .where(eq(revisions.noteId, id))
           .orderBy(revisions.createdAt);
+      const write = (id: NoteId, baseVersion: number, body: string, now: Date) =>
+        saveDraft(db, { id, baseVersion, fields: fields({ body }), now });
 
-      it("keeps a copy of the first text saved", async () => {
+      it("keeps nothing for the first text saved, because it replaces no text", async () => {
         const note = await createNote(db, {});
 
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+        await write(note.id, 1, "First.", minute(0));
 
-        expect(await kept(note.id)).toEqual([{ reason: "autosave", body: "First.", noteVersion: 2, at: minute(0) }]);
+        expect(await kept(note.id)).toEqual([]);
       });
 
-      it("keeps one copy for two saves a minute apart", async () => {
+      it("keeps the text a save replaces, not the text it stores", async () => {
         const note = await createNote(db, {});
+        await write(note.id, 1, "First.", minute(0));
 
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
-        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Second." }), now: minute(1) });
+        await write(note.id, 2, "Second.", minute(1));
+
+        expect(await kept(note.id)).toEqual([{ reason: "autosave", body: "First.", noteVersion: 2, at: minute(1) }]);
+      });
+
+      it("keeps one copy for saves less than ten minutes apart", async () => {
+        const note = await createNote(db, {});
+        await write(note.id, 1, "First.", minute(0));
+        await write(note.id, 2, "Second.", minute(1));
+
+        await write(note.id, 3, "Third.", minute(2));
+        await write(note.id, 4, "Fourth.", minute(9));
 
         expect((await kept(note.id)).map((copy) => copy.body)).toEqual(["First."]);
       });
 
-      it("keeps two copies for two saves eleven minutes apart, each holding what was saved then", async () => {
+      it("keeps another once more than ten minutes have passed since the last copy", async () => {
         const note = await createNote(db, {});
+        await write(note.id, 1, "First.", minute(0));
+        await write(note.id, 2, "Second.", minute(1));
 
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
-        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Second." }), now: minute(11) });
+        await write(note.id, 3, "At ten.", minute(11));
+        expect(await kept(note.id)).toHaveLength(1);
 
+        await write(note.id, 4, "Just after.", new Date(minute(11).getTime() + 1));
         expect(await kept(note.id)).toEqual([
-          { reason: "autosave", body: "First.", noteVersion: 2, at: minute(0) },
-          { reason: "autosave", body: "Second.", noteVersion: 3, at: minute(11) },
+          { reason: "autosave", body: "First.", noteVersion: 2, at: minute(1) },
+          { reason: "autosave", body: "At ten.", noteVersion: 4, at: new Date(minute(11).getTime() + 1) },
         ]);
       });
 
-      it("keeps nothing ten minutes after the last copy, and one a moment later", async () => {
+      it("keeps a day's writing when the next day begins by wiping it", async () => {
         const note = await createNote(db, {});
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+        await write(note.id, 1, "T", minute(0));
+        await write(note.id, 2, "The whole essay.", minute(9));
 
-        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "At ten." }), now: minute(10) });
-        expect(await kept(note.id)).toHaveLength(1);
+        // Select all, then a stray key: the first save of the new day holds one letter.
+        await write(note.id, 3, "x", minute(24 * 60));
 
-        const justAfter = new Date(minute(10).getTime() + 1);
-        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "Just after." }), now: justAfter });
-        expect(await kept(note.id)).toHaveLength(2);
+        expect((await kept(note.id)).map((copy) => copy.body)).toEqual(["T", "The whole essay."]);
       });
 
       it("writes nothing at all for a save that changes nothing", async () => {
         const note = await createNote(db, {});
-        const first = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(0) });
+        await write(note.id, 1, "First.", minute(0));
+        const second = await write(note.id, 2, "Second.", minute(1));
 
-        const again = await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields(), now: minute(30) });
+        const again = await write(note.id, 3, "Second.", minute(30));
 
-        expect(again).toEqual(first);
+        expect(again).toEqual(second);
         expect(await kept(note.id)).toHaveLength(1);
-        expect(await getNote(db, note.id)).toMatchObject({ version: 2, updatedAt: minute(0) });
+        expect(await getNote(db, note.id)).toMatchObject({ version: 3, updatedAt: minute(1) });
       });
 
-      it("still refuses an unchanged save made from an older version", async () => {
+      it("answers a save of the very text that is stored as saved, whatever version it names", async () => {
+        // The save arrived and its answer was lost on the way back, so the editor sends it again.
         const note = await createNote(db, {});
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(0) });
+        const first = await write(note.id, 1, "Sent twice.", minute(0));
 
-        expect(await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(1) })).toMatchObject({
-          ok: false,
-          reason: "conflict",
-        });
+        const again = await write(note.id, 1, "Sent twice.", minute(1));
+
+        expect(again).toEqual(first);
+        expect(await getNote(db, note.id)).toMatchObject({ version: 2, updatedAt: minute(0) });
       });
 
       it("does not keep the same text twice in a row", async () => {
         const note = await createNote(db, {});
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "A." }), now: minute(0) });
-        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "B." }), now: minute(5) });
+        await write(note.id, 1, "A.", minute(0));
+        await write(note.id, 2, "B.", minute(1));
+        await write(note.id, 3, "A.", minute(2));
 
-        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "A." }), now: minute(20) });
+        // More than ten minutes on, the text being replaced is "A." again, which the newest copy already holds.
+        await write(note.id, 4, "C.", minute(20));
 
         expect((await kept(note.id)).map((copy) => copy.body)).toEqual(["A."]);
       });
 
       it("counts a publish as a copy, so a save soon after it keeps nothing", async () => {
         const note = await createNote(db, {});
-        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Ready." }), now: minute(0) });
+        await write(note.id, 1, "Ready.", minute(0));
         await publishNote(db, { id: note.id, baseVersion: 2, now: minute(20) });
 
-        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Edited." }), now: minute(25) });
-        expect((await kept(note.id)).map((copy) => copy.reason)).toEqual(["autosave", "publish"]);
+        await write(note.id, 2, "Edited.", minute(25));
+        expect((await kept(note.id)).map((copy) => copy.reason)).toEqual(["publish"]);
 
-        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "Edited more." }), now: minute(31) });
-        expect((await kept(note.id)).map((copy) => copy.reason)).toEqual(["autosave", "publish", "autosave"]);
+        await write(note.id, 3, "Edited more.", minute(31));
+        expect((await kept(note.id)).map((copy) => [copy.reason, copy.body])).toEqual([
+          ["publish", "Ready."],
+          ["autosave", "Edited."],
+        ]);
         // Readers still see what was published.
         expect((await getPublishedBySlug(db, "a-title"))?.body).toBe("Ready.");
       });
@@ -429,7 +501,10 @@ describe("the notes repository", async () => {
     });
     const missingRevision = "00000000-0000-4000-8000-00000000000f" as RevisionId;
 
-    /** A note saved at minute 0 ("First."), published at minute 20 ("Second."), and edited since ("Third."). */
+    /**
+     * A note whose history holds "First." (kept at minute 5, when it was replaced) and
+     * "Second." (published at minute 20), and whose text has been edited since ("Third.").
+     */
     async function noteWithHistory() {
       const note = await createNote(db, {});
       await saveDraft(db, { id: note.id, baseVersion: 1, fields: text("First."), now: minute(0) });
@@ -445,7 +520,7 @@ describe("the notes repository", async () => {
 
         expect(await listRevisions(db, id)).toEqual([
           { id: expect.any(String), reason: "publish", at: minute(20), title: "A title", published: true },
-          { id: expect.any(String), reason: "autosave", at: minute(0), title: "A title", published: false },
+          { id: expect.any(String), reason: "autosave", at: minute(5), title: "A title", published: false },
         ]);
       });
 
@@ -453,9 +528,16 @@ describe("the notes repository", async () => {
         const id = await noteWithHistory();
         const other = await createNote(db, {});
         await saveDraft(db, { id: other.id, baseVersion: 1, fields: text("Elsewhere."), now: minute(0) });
+        await saveDraft(db, { id: other.id, baseVersion: 2, fields: text("Elsewhere, later."), now: minute(1) });
 
         expect(await listRevisions(db, id)).toHaveLength(2);
         expect(await listRevisions(db, other.id)).toHaveLength(1);
+      });
+
+      it("lists no more than it is asked for, keeping the newest", async () => {
+        const id = await noteWithHistory();
+
+        expect(await listRevisions(db, id, 1)).toEqual([expect.objectContaining({ reason: "publish", at: minute(20) })]);
       });
 
       it("is empty for a note with no copies, and for a note that does not exist", async () => {
@@ -472,7 +554,7 @@ describe("the notes repository", async () => {
         expect(await getRevision(db, id, oldest.id)).toMatchObject({
           id: oldest.id,
           reason: "autosave",
-          at: minute(0),
+          at: minute(5),
           title: "A title",
           summary: "A summary.",
           topic: "Systems",
@@ -603,9 +685,10 @@ describe("the notes repository", async () => {
       await saveDraft(db, { id: kept.id, baseVersion: 1, fields: text("Kept."), now: new Date(Date.UTC(2026, 2, 1)) });
       const draft = await createNote(db, {});
       await saveDraft(db, { id: draft.id, baseVersion: 1, fields: text("Going."), now: new Date(Date.UTC(2026, 2, 1)) });
+      await saveDraft(db, { id: draft.id, baseVersion: 2, fields: text("Gone."), now: new Date(Date.UTC(2026, 2, 2)) });
       expect(await copiesOf(draft.id)).toHaveLength(1);
 
-      expect(await deleteNote(db, draft.id)).toEqual({ ok: true });
+      expect(await deleteNote(db, { id: draft.id, baseVersion: 3 })).toEqual({ ok: true });
 
       expect(await getNote(db, draft.id)).toBeUndefined();
       expect(await copiesOf(draft.id)).toHaveLength(0);
@@ -617,7 +700,7 @@ describe("the notes repository", async () => {
       const note = await writtenNote("Public");
       await publishNote(db, { id: note.id, baseVersion: 1 });
 
-      expect(await deleteNote(db, note.id)).toEqual({ ok: false, reason: "published" });
+      expect(await deleteNote(db, { id: note.id, baseVersion: 1 })).toEqual({ ok: false, reason: "published" });
 
       expect(await getPublishedBySlug(db, note.slug)).toBeDefined();
       expect(await copiesOf(note.id)).toHaveLength(1);
@@ -629,12 +712,24 @@ describe("the notes repository", async () => {
       // Taken down again. Its number, and the addresses that were given out, stay.
       await db.update(notes).set({ publishedRevisionId: null }).where(eq(notes.id, note.id));
 
-      expect(await deleteNote(db, note.id)).toEqual({ ok: false, reason: "published" });
+      expect(await deleteNote(db, { id: note.id, baseVersion: 1 })).toEqual({ ok: false, reason: "published" });
       expect(await getNote(db, note.id)).toMatchObject({ no: 1 });
     });
 
+    it("refuses a delete made from an older version: that tab has not seen the text it would delete", async () => {
+      const draft = await createNote(db, {});
+      await saveDraft(db, { id: draft.id, baseVersion: 1, fields: text("Written in the other tab.") });
+
+      expect(await deleteNote(db, { id: draft.id, baseVersion: 1 })).toEqual({
+        ok: false,
+        reason: "conflict",
+        currentVersion: 2,
+      });
+      expect(await getNote(db, draft.id)).toMatchObject({ body: "Written in the other tab." });
+    });
+
     it("says so when there is no such note", async () => {
-      expect(await deleteNote(db, missingId)).toEqual({ ok: false, reason: "not-found" });
+      expect(await deleteNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
     });
   });
 

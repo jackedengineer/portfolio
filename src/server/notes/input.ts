@@ -2,11 +2,7 @@ import { z } from "zod";
 
 import { noteId, revisionId } from "@/db/ids";
 
-export const TITLE_LIMIT = 200;
-export const SUMMARY_LIMIT = 500;
-export const LABEL_LIMIT = 60;
-/** About thirty thousand words, several times the longest note there will be. */
-export const BODY_LIMIT = 200_000;
+import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "./limits";
 
 // Postgres cannot store this character in text, and its error would quote the value it was given.
 const NUL = "\u0000";
@@ -47,3 +43,4 @@ export const noteRef = z.strictObject({ id: noteId });
 export const revisionRef = z.strictObject({ id: noteId, revisionId });
 
 export const restoreInput = z.strictObject({ id: noteId, revisionId, baseVersion });
+export const deleteInput = z.strictObject({ id: noteId, baseVersion });

@@ -105,6 +105,42 @@ test.describe("coming back to a note", () => {
     expect((await getNote(db, note.id))?.body).toBe("Typed while the site was away.");
   });
 
+  test("a note that was left with unsaved text still makes the browser ask before the tab is closed", async ({ page }) => {
+    const note = await createNote(db, { title: "Left unsaved, then the tab is closed" });
+    await page.goto(`/studio/notes/${note.id}`);
+    const away = (route: URL) => route.pathname.startsWith("/studio");
+    await page.route(away, (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+    await page.getByRole("textbox", { name: "Text" }).click();
+    await page.keyboard.type("Typed while the site was away.");
+    await expect(problems(page)).toContainText("did not reach the site");
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("link", { name: "All notes" }).click();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+
+    // The editor is hidden now, and its text is still nowhere but in this tab.
+    const asked = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+
+    // Once the text is stored, there is nothing to ask about.
+    await page.unroute(away);
+    await page.goBack();
+    await page.getByRole("button", { name: "Try now" }).click();
+    await saved(page);
+    await page.goForward();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    let askedAgain = false;
+    page.on("dialog", () => {
+      askedAgain = true;
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(askedAgain).toBe(false);
+  });
+
   test("the list is read again when Back returns to it, so it shows what was just written", async ({ page }) => {
     const note = await createNote(db, { title: "Titled before the visit" });
     await page.goto("/studio");
@@ -122,8 +158,8 @@ test.describe("coming back to a note", () => {
   test.describe("a deleted note is not an editor again when Back returns to it", () => {
     async function remove(page: Page) {
       await expect(page.getByRole("textbox", { name: "Title" })).toBeEditable();
-      page.once("dialog", (dialog) => void dialog.accept());
       await page.getByRole("button", { name: "Delete this draft" }).click();
+      await page.getByRole("button", { name: "Delete it" }).click();
       await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     }
 

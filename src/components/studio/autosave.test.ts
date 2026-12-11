@@ -170,15 +170,73 @@ describe("autosave", () => {
     expect(save).toHaveBeenLastCalledWith(1, "shorter");
   });
 
-  it("sends the newest text, not the text that failed, when both are waiting", async () => {
-    const { autosave, save } = setUp([{ status: "failed" }, saved(2)]);
+  /*
+    A save with no answer may have been stored all the same: the answer can be
+    lost on its way back. Newer text sent from the old version would then be
+    refused as out of date, with nobody else having touched the note. The same
+    text sent again cannot be: the site answers with the version it is stored at.
+  */
+  it.each(["failed", "signed-out"] as const)(
+    "after %s, sends the text that got no answer again before any newer text",
+    async (status) => {
+      const { autosave, save, states } = setUp([{ status }, saved(2), saved(3)]);
+
+      autosave.edit("older");
+      await vi.advanceTimersByTimeAsync(PAUSE);
+      autosave.edit("newer");
+      await vi.advanceTimersByTimeAsync(PAUSE);
+
+      expect(save).toHaveBeenNthCalledWith(2, 1, "older");
+      expect(autosave.unsaved()).toBe(true);
+      await vi.advanceTimersByTimeAsync(PAUSE);
+
+      expect(save).toHaveBeenNthCalledWith(3, 2, "newer");
+      expect(states.at(-1)).toEqual({ phase: "saved", at });
+      expect(autosave.unsaved()).toBe(false);
+    },
+  );
+
+  it("sends text again when its save never reached the server, before any newer text", async () => {
+    const { autosave, save } = setUp([new Error("offline"), saved(2), saved(3)]);
 
     autosave.edit("older");
     await vi.advanceTimersByTimeAsync(PAUSE);
     autosave.edit("newer");
-    await vi.advanceTimersByTimeAsync(PAUSE);
+    await autosave.saveNow();
 
-    expect(save).toHaveBeenLastCalledWith(1, "newer");
+    expect(save.mock.calls).toEqual([
+      [1, "older"],
+      [1, "older"],
+      [2, "newer"],
+    ]);
+  });
+
+  it("keeps both texts as unsaved when the one sent again is refused as out of date", async () => {
+    const { autosave, save, states } = setUp([{ status: "failed" }, { status: "conflict" }]);
+
+    autosave.edit("older");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    autosave.edit("newer");
+    await vi.advanceTimersByTimeAsync(RETRY * 20);
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(states.at(-1)).toEqual({ phase: "stopped", why: "conflict" });
+    expect(autosave.unsaved()).toBe(true);
+  });
+
+  it("does not send refused text again once newer text has replaced it", async () => {
+    const { autosave, save } = setUp([{ status: "invalid" }, saved(2)]);
+
+    autosave.edit("too long");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    autosave.edit("shorter");
+    await autosave.saveNow();
+
+    // Refused text was never stored, so there is nothing in doubt to send again.
+    expect(save.mock.calls).toEqual([
+      [1, "too long"],
+      [1, "shorter"],
+    ]);
   });
 
   it("saves at once when asked, without waiting for the pause", async () => {
@@ -208,6 +266,66 @@ describe("autosave", () => {
     expect(autosave.unsaved()).toBe(false);
   });
 
+  it("when asked to save at once, goes on until text typed during that save is stored too", async () => {
+    const first = held();
+    const { autosave, save } = setUp([first.promise, saved(3)]);
+
+    autosave.edit("first");
+    const asked = autosave.saveNow();
+    autosave.edit("typed while saving");
+    first.finish(saved(2));
+    await asked;
+
+    expect(save).toHaveBeenNthCalledWith(2, 2, "typed while saving");
+    expect(autosave.unsaved()).toBe(false);
+  });
+
+  it("answers everyone who asked for a save at once only when the text is stored", async () => {
+    const first = held();
+    const { autosave, save } = setUp([first.promise, saved(3)]);
+    const answered: string[] = [];
+
+    autosave.edit("first");
+    const one = autosave.saveNow().then(() => answered.push(`one, unsaved: ${autosave.unsaved()}`));
+    autosave.edit("second");
+    const two = autosave.saveNow().then(() => answered.push(`two, unsaved: ${autosave.unsaved()}`));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toEqual([]);
+
+    first.finish(saved(2));
+    await Promise.all([one, two]);
+
+    expect(answered.sort()).toEqual(["one, unsaved: false", "two, unsaved: false"]);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("when asked to save at once after a failure, tries once and leaves the next try to the clock", async () => {
+    const { autosave, save, states } = setUp([{ status: "failed" }, { status: "failed" }, saved(2)]);
+
+    autosave.edit("text");
+    await vi.advanceTimersByTimeAsync(PAUSE);
+    await autosave.saveNow();
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(states.at(-1)).toEqual({ phase: "waiting", why: "failed" });
+    await vi.advanceTimersByTimeAsync(RETRY * 2);
+    expect(states.at(-1)).toEqual({ phase: "saved", at });
+  });
+
+  it("goes on trying by itself after a page that is being left asked for a save", async () => {
+    const { autosave, save, states } = setUp([{ status: "failed" }, { status: "failed" }, saved(2)]);
+
+    autosave.edit("typed just before leaving");
+    // A page that is left asks once and is hidden. Nothing on it will ask again.
+    void autosave.saveNow();
+    await vi.advanceTimersByTimeAsync(RETRY * 3);
+
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(save).toHaveBeenLastCalledWith(1, "typed just before leaving");
+    expect(states.at(-1)).toEqual({ phase: "saved", at });
+    expect(autosave.unsaved()).toBe(false);
+  });
+
   it("knows the version the stored text is at, for a change that must name it", async () => {
     const { autosave } = setUp([saved(2), { status: "failed" }]);
     expect(autosave.version()).toBe(1);
@@ -228,16 +346,16 @@ describe("autosave", () => {
     expect(autosave.unsaved()).toBe(false);
   });
 
-  it("sends what is waiting when asked to save just before it is stopped, as the page does on leaving", async () => {
+  it("lets a save that is on its way arrive after it is stopped, and reports nothing more", async () => {
     const { autosave, save, states } = setUp([saved(2)]);
 
-    autosave.edit("typed just before leaving");
+    autosave.edit("typed just before stopping");
     void autosave.saveNow();
     autosave.stop();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(RETRY * 20);
 
-    expect(save).toHaveBeenCalledExactlyOnceWith(1, "typed just before leaving");
-    // Stopped, so the answer is not reported: the page that would show it is gone.
+    expect(save).toHaveBeenCalledExactlyOnceWith(1, "typed just before stopping");
+    // Stopped, so the answer is not reported: whoever stopped it has no use for it.
     expect(states.at(-1)).toEqual({ phase: "saving" });
   });
 

@@ -29,7 +29,10 @@ type Options<Fields> = {
 export type Autosave<Fields> = {
   /** Call on every change, with all of the fields as they now are. */
   edit: (fields: Fields) => void;
-  /** Save without waiting for a pause. Resolves when that save has been answered. */
+  /**
+   * Save without waiting for a pause, and go on until text typed meanwhile is
+   * stored too. Resolves when nothing is left to send, or a save was not stored.
+   */
   saveNow: () => Promise<void>;
   /** True while anything on screen is not stored. */
   unsaved: () => boolean;
@@ -50,8 +53,15 @@ const LONGEST_RETRY = 60_000;
 export function createAutosave<Fields>(options: Options<Fields>): Autosave<Fields> {
   const { save, onState, onSaved, pause = 800, retryAfter = 5_000 } = options;
   let base = options.version;
-  /** The newest text that is not stored yet. */
+  /** The newest text that has not been sent yet. */
   let waiting: { fields: Fields } | undefined;
+  /**
+   * Text that was sent and got no answer. It may have been stored: an answer
+   * can be lost on its way back. It is sent again before anything newer,
+   * because the site answers text it already holds with the version that text
+   * is stored at, and newer text sent from the old version would be refused.
+   */
+  let inDoubt: { fields: Fields } | undefined;
   let flight: Promise<unknown> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryIn = retryAfter;
@@ -70,10 +80,10 @@ export function createAutosave<Fields>(options: Options<Fields>): Autosave<Field
 
   async function send(): Promise<void> {
     clearTimeout(timer);
-    if (off || flight !== undefined || waiting === undefined || state.phase === "stopped") return;
+    const sent = inDoubt ?? waiting;
+    if (off || flight !== undefined || sent === undefined || state.phase === "stopped") return;
 
-    const sent = waiting;
-    waiting = undefined;
+    if (sent === waiting) waiting = undefined;
     set({ phase: "saving" });
     // A save that throws, such as a request that never left, counts as failed.
     const request = (async () => save(base, sent.fields))().catch((): SaveOutcome => ({ status: "failed" }));
@@ -84,6 +94,7 @@ export function createAutosave<Fields>(options: Options<Fields>): Autosave<Field
 
     if (outcome.status === "saved") {
       base = outcome.version;
+      inDoubt = undefined;
       retryIn = retryAfter;
       onSaved?.(outcome);
       if (waiting === undefined) return set({ phase: "saved", at: outcome.savedAt });
@@ -91,16 +102,30 @@ export function createAutosave<Fields>(options: Options<Fields>): Autosave<Field
       return sendAfter(pause);
     }
 
-    // Not stored, so it is still unsaved, unless newer text arrived while it was on its way.
+    if (outcome.status === "failed" || outcome.status === "signed-out") {
+      inDoubt = sent;
+      set({ phase: "waiting", why: outcome.status });
+      sendAfter(retryIn);
+      retryIn = Math.min(retryIn * 2, LONGEST_RETRY);
+      return;
+    }
+
+    // Answered and not stored, so it is still unsaved, unless newer text arrived while it was on its way.
+    inDoubt = undefined;
     waiting ??= sent;
     if (outcome.status === "conflict" || outcome.status === "not-found") {
       return set({ phase: "stopped", why: outcome.status });
     }
+    // Refused as it stands. Sending the same text again would be refused again, so this waits for an edit.
     set({ phase: "waiting", why: outcome.status });
-    // Sending the same refused text again would be refused again.
-    if (outcome.status === "invalid") return;
-    sendAfter(retryIn);
-    retryIn = Math.min(retryIn * 2, LONGEST_RETRY);
+  }
+
+  async function saveAll(): Promise<void> {
+    // Sent once whatever went before, so that asking is a way to try again. After that, only while there is newer text.
+    do {
+      while (flight !== undefined) await flight;
+      await send();
+    } while (!off && (flight !== undefined || (state.phase === "dirty" && waiting !== undefined)));
   }
 
   return {
@@ -110,12 +135,9 @@ export function createAutosave<Fields>(options: Options<Fields>): Autosave<Field
       set({ phase: "dirty" });
       sendAfter(pause);
     },
-    saveNow() {
-      // With nothing on its way the save is sent before this returns. A page that is closing relies on that.
-      if (flight === undefined) return send();
-      return flight.then(() => send());
-    },
-    unsaved: () => waiting !== undefined || flight !== undefined,
+    // With nothing on its way the save is sent before this returns. A page that is closing relies on that.
+    saveNow: saveAll,
+    unsaved: () => waiting !== undefined || inDoubt !== undefined || flight !== undefined,
     version: () => base,
     stop() {
       off = true;

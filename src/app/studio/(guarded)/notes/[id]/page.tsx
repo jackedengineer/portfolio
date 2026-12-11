@@ -5,10 +5,10 @@ import { notFound } from "next/navigation";
 import { NoteEditor } from "@/components/studio/note-editor";
 import { StudioFrame } from "@/components/studio/studio-frame";
 import { getDb } from "@/db/client";
-import { renderMarkdown } from "@/lib/markdown";
 import { noteId } from "@/db/ids";
 import { requireOwner } from "@/server/auth/session";
 import { getNote } from "@/server/notes/notes";
+import { renderForStudio } from "@/server/notes/studio-render";
 import { projects } from "@content/site";
 
 export const metadata: Metadata = { title: "Edit note" };
@@ -36,7 +36,8 @@ export default async function EditNotePage({ params }: { params: Promise<{ id: s
         key={note.id}
         note={note}
         projects={projects.map((project) => project.name)}
-        preview={(await renderMarkdown(note.body)).content}
+        // A text the renderer gives up on must not keep the editor from opening: it is here that the text gets fixed.
+        preview={await renderForStudio(note.body)}
       />
     </StudioFrame>
   );

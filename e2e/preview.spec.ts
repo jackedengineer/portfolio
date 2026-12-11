@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
 import { notes } from "@/db/schema";
-import { createNote } from "@/server/notes/notes";
+import { createNote, saveDraft } from "@/server/notes/notes";
 
 import { OWNER_STATE } from "./data";
 
@@ -79,6 +79,69 @@ test.describe("the preview", () => {
     await page.getByRole("region", { name: "Preview" }).getByRole("link", { name: "the notes" }).click();
     await expect((await opened).url()).toMatch(/\/notes$/);
     await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
+  });
+
+  test("a note whose text the site gives up on drawing still opens, says why, and recovers", async ({ page }) => {
+    // Quotes inside quotes, 150 deep: more than any page can show.
+    const heavy = `${">".repeat(150)} nested too deep`;
+    const note = await createNote(db, { title: "Too heavy to draw" });
+    const seeded = await saveDraft(db, {
+      id: note.id,
+      baseVersion: note.version,
+      fields: { title: "Too heavy to draw", summary: "", topic: null, project: null, body: heavy },
+    });
+    expect(seeded.ok).toBe(true);
+
+    await page.goto(`/studio/notes/${note.id}`);
+    const text = page.getByRole("textbox", { name: "Text" });
+    const preview = page.getByRole("region", { name: "Preview" });
+    // The editor is the only place the text can be put right, so it has to open whatever the text is.
+    await expect(text).toBeEditable();
+    await expect(text).toContainText("nested too deep");
+    await expect(preview.getByRole("status")).toContainText("The site gave up on drawing this text");
+
+    await text.fill("Plain again.");
+    await expect(preview.locator(".note-body")).toHaveText("Plain again.");
+    await expect(preview.getByRole("status")).toBeEmpty();
+  });
+
+  test("asks for one drawing at a time, and the next one is of the newest text", async ({ page }) => {
+    const note = await createNote(db, { title: "One drawing at a time" });
+    await page.goto(`/studio/notes/${note.id}`);
+    const text = page.getByRole("textbox", { name: "Text" });
+    await expect(text).toBeEditable();
+
+    // A drawing is asked for with the text alone. A save sends the other fields too.
+    const asked: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/studio/notes/**", async (route) => {
+      const sent = route.request().postData() ?? "";
+      if (route.request().method() !== "POST" || !sent.includes('"body"') || sent.includes('"fields"')) {
+        return route.continue();
+      }
+      asked.push(sent);
+      // The first one is slow, as a long text is.
+      if (asked.length === 1) await held;
+      await route.continue();
+    });
+
+    await text.click();
+    await page.keyboard.type("one");
+    await expect.poll(() => asked.length).toBe(1);
+    await page.keyboard.type(" two");
+    await page.waitForTimeout(700);
+    await page.keyboard.type(" three");
+    await page.waitForTimeout(700);
+    // Two more pauses in typing, and still only the one request on its way.
+    expect(asked).toHaveLength(1);
+
+    release();
+    await expect(page.getByRole("region", { name: "Preview" }).locator(".note-body")).toHaveText("one two three");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain("one two three");
   });
 
   test.describe("below 1024 pixels", () => {

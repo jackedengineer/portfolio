@@ -87,7 +87,7 @@ test("the session cookie cannot be read by scripts and is not sent cross-site", 
 
 test("enrolment is closed once a passkey exists", async ({ request }) => {
   await page.goto("/studio/setup");
-  await expect(page.getByText("Enrolment is closed: a passkey already exists.")).toBeVisible();
+  await expect(page.getByText("Setup is closed: this site already has its passkey.")).toBeVisible();
   await expect(page.getByLabel("Setup token")).toHaveCount(0);
 
   // Asking the sign-in service directly with the right token is refused too.

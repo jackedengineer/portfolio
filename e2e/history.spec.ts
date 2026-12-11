@@ -26,14 +26,16 @@ const SECOND = text("History, second", "The second text.");
 const THIRD = text("History, third", "The third text.");
 
 /**
- * A note saved three times: the first two saves are far enough apart for a copy
- * of each to be kept, the third follows too soon for one. So the note holds
- * THIRD and its history holds SECOND and FIRST.
+ * A note saved three times. A save keeps the text it replaces, when the newest
+ * copy is more than ten minutes old. The second save replaces FIRST with no
+ * copy yet kept, and the third replaces SECOND eleven minutes later. So the
+ * note holds THIRD, and its history holds SECOND and FIRST, each dated by the
+ * save that replaced it.
  */
 async function noteWithHistory(): Promise<{ id: NoteId; version: number }> {
   const note = await createNote(db, { title: "History" });
   let version = note.version;
-  for (const [fields, minutes] of [[FIRST, 0], [SECOND, 11], [THIRD, 12]] as const) {
+  for (const [fields, minutes] of [[FIRST, 0], [SECOND, 1], [THIRD, 12]] as const) {
     const saved = await saveDraft(db, { id: note.id, baseVersion: version, fields, now: at(minutes) });
     if (!saved.ok) throw new Error(`The seed save was refused: ${saved.reason}`);
     version = saved.version;
@@ -58,8 +60,8 @@ test.describe("the history of a note", () => {
 
     const rows = history.getByRole("listitem");
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0).locator("time")).toHaveAttribute("datetime", at(11).toISOString());
-    await expect(rows.nth(1).locator("time")).toHaveAttribute("datetime", at(0).toISOString());
+    await expect(rows.nth(0).locator("time")).toHaveAttribute("datetime", at(12).toISOString());
+    await expect(rows.nth(1).locator("time")).toHaveAttribute("datetime", at(1).toISOString());
     await expect(rows.nth(0)).toContainText("Kept while writing");
 
     // The time is written the way this reader's own clock and language write it.
@@ -72,7 +74,7 @@ test.describe("the history of a note", () => {
           hour: "2-digit",
           minute: "2-digit",
         }).format(new Date(iso)),
-      at(11).toISOString(),
+      at(12).toISOString(),
     );
     await expect(rows.nth(0).locator("time")).toHaveText(written);
   });
@@ -95,7 +97,10 @@ test.describe("the history of a note", () => {
     await expect(copy).toContainText("History, first");
     await expect(copy.getByRole("heading", { name: "As it began" })).toBeVisible();
     await expect(copy.locator("strong")).toHaveText("first");
-    await expect(history.getByRole("listitem").nth(1).getByRole("button")).toHaveAttribute("aria-current", "true");
+    const chosen = history.getByRole("listitem").nth(1).getByRole("button");
+    await expect(chosen).toHaveAttribute("aria-current", "true");
+    // The chosen row is marked by more than its colour, which is too faint a difference to see for some.
+    expect(await chosen.evaluate((row) => getComputedStyle(row).borderLeftWidth)).toBe("6px");
     // Looking changes nothing.
     await expect(page.getByLabel("Title")).toHaveValue("History, third");
     expect((await getNote(db, note.id))?.version).toBe(note.version);
@@ -115,12 +120,16 @@ test.describe("the history of a note", () => {
     let history = await openHistory(page, note.id);
 
     await history.getByRole("listitem").nth(1).getByRole("button").click();
-    await history.getByRole("button", { name: "Restore this version" }).click();
+    await history.getByRole("button", { name: "Restore this copy" }).click();
 
     // The page loads again with the restored text in the editor.
     await expect(page.getByLabel("Title")).toHaveValue("History, first");
     await expect(page.getByRole("textbox", { name: "Text" })).toContainText("The **first** text.");
     await expect(page.locator(".save-status")).toHaveText("Saved");
+    // The page was loaded again, so it says what happened: nothing else would.
+    await expect(page.getByRole("status").filter({ hasText: "Restored the copy from" })).toContainText(
+      "The text it replaced is in the history.",
+    );
 
     const stored = await getNote(db, note.id);
     expect(stored).toMatchObject({ ...FIRST, version: note.version + 1 });
@@ -152,9 +161,12 @@ test.describe("the history of a note", () => {
     const saved = await saveDraft(db, { id: note.id, baseVersion: note.version, fields: elsewhere });
     expect(saved.ok).toBe(true);
 
-    await history.getByRole("button", { name: "Restore this version" }).click();
+    await history.getByRole("button", { name: "Restore this copy" }).click();
 
-    await expect(history.getByRole("alert")).toContainText("changed somewhere else, so nothing was restored");
+    // Said beside the button that was pressed.
+    await expect(history.getByRole("article").getByRole("alert")).toContainText(
+      "changed somewhere else, so nothing was restored",
+    );
     expect(await getNote(db, note.id)).toMatchObject({ ...elsewhere, version: note.version + 1 });
     expect((await listRevisions(db, note.id)).map((copy) => copy.reason)).not.toContain("restore");
   });
@@ -170,12 +182,62 @@ test.describe("the history of a note", () => {
       route.request().method() === "POST" ? route.abort() : route.continue(),
     );
     await page.getByRole("textbox", { name: "Text" }).fill("Typed and not yet saved.");
-    await history.getByRole("button", { name: "Restore this version" }).click();
+    await history.getByRole("button", { name: "Restore this copy" }).click();
 
-    await expect(history.getByRole("alert")).toContainText("not saved, so nothing was restored");
+    await expect(history.getByRole("article").getByRole("alert")).toContainText("not saved, so nothing was restored");
     await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Typed and not yet saved.");
     expect(await getNote(db, note.id)).toMatchObject({ ...THIRD, version: note.version });
     await page.unroute("**/studio/notes/**");
+  });
+
+  test("takes the focus when it is opened, and gives it to the copy that is chosen", async ({ page }) => {
+    const note = await noteWithHistory();
+    const history = await openHistory(page, note.id);
+
+    // On a wide screen the history is a whole form of Tabs after its button.
+    await expect(history).toBeFocused();
+
+    await history.getByRole("listitem").nth(1).getByRole("button").click();
+    const copy = history.getByRole("article");
+    await expect(copy).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(copy.getByRole("button", { name: "Restore this copy" })).toBeFocused();
+  });
+
+  test("offers to try again when the list cannot be loaded", async ({ page }) => {
+    const note = await noteWithHistory();
+    await page.goto(`/studio/notes/${note.id}`);
+    await expect(page.getByLabel("Title")).toBeEditable();
+    await page.route("**/studio/notes/**", (route) =>
+      route.request().method() === "POST" ? route.abort() : route.continue(),
+    );
+    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "History" }).click();
+    const history = page.getByRole("region", { name: "History" });
+    await expect(history.getByRole("alert").first()).toContainText("The history could not be loaded");
+
+    await page.unroute("**/studio/notes/**");
+    await history.getByRole("button", { name: "Try again" }).click();
+
+    await expect(history.getByRole("listitem")).toHaveCount(2);
+    await expect(history.getByRole("alert").first()).toBeEmpty();
+  });
+
+  test("a copy too heavy to draw is still listed, says so, and can be restored", async ({ page }) => {
+    const heavy = text("Heavy", `${">".repeat(150)} nested too deep`);
+    const note = await createNote(db, { title: "Heavy" });
+    const first = await saveDraft(db, { id: note.id, baseVersion: note.version, fields: heavy, now: at(0) });
+    if (!first.ok) throw new Error("seed");
+    const second = await saveDraft(db, { id: note.id, baseVersion: first.version, fields: text("Light", "Light again."), now: at(1) });
+    if (!second.ok) throw new Error("seed");
+    const history = await openHistory(page, note.id);
+
+    await history.getByRole("listitem").first().getByRole("button").click();
+    const copy = history.getByRole("article");
+    await expect(copy).toContainText("gave up on drawing this copy");
+
+    await copy.getByRole("button", { name: "Restore this copy" }).click();
+    await expect(page.getByLabel("Title")).toHaveValue("Heavy");
+    expect((await getNote(db, note.id))?.body).toBe(heavy.body);
   });
 
   test.describe("below 1024 pixels", () => {

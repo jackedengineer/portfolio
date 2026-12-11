@@ -96,22 +96,34 @@ type Refused = "invalid" | "signed-out" | "failed";
 
 export type RevisionListOutcome = { status: "listed"; revisions: RevisionSummary[] } | { status: Refused };
 
-/** A kept copy as the history shows it: its facts, and its text rendered as the public page renders it. */
-export type ShownRevision = Omit<RevisionSummary, "published"> & { summary: string; content: ReactElement };
+/**
+ * A kept copy as the history shows it: its facts, and its text rendered as the
+ * public page renders it. The rendering is null for a text too heavy to draw.
+ * The copy is still an answer then, because it can still be restored.
+ */
+export type ShownRevision = Omit<RevisionSummary, "published"> & { summary: string; content: ReactElement | null };
 
 export type RevisionOutcome = { status: "found"; revision: ShownRevision } | { status: "not-found" | Refused };
 
 export type RestoreOutcome = { status: "restored" | "conflict" | "not-found" | Refused };
 
 /** "published" is any note with an entry number: one that readers see, or have seen. */
-export type DeleteResult = { ok: true } | { ok: false; reason: "published" | "not-found" };
+export type DeleteResult =
+  | { ok: true }
+  | { ok: false; reason: "published" | "not-found" }
+  | { ok: false; reason: "conflict"; currentVersion: number };
 
-export type DeleteOutcome = { status: "deleted" | "published" | "not-found" | Refused };
+export type DeleteOutcome = { status: "deleted" | "published" | "conflict" | "not-found" | Refused };
 
-/** What the preview gets back: the text rendered as the public page renders it. */
-export type PreviewOutcome =
-  | { status: "rendered"; content: ReactElement }
-  | { status: Refused };
+/**
+ * Text rendered for the studio as the public page renders it, or why it was
+ * not. "too-heavy" is text the renderer gave up on: it would take longer than
+ * the site allows, or it is nested deeper than a page can be.
+ */
+export type StudioRender = { status: "rendered"; content: ReactElement } | { status: "too-heavy" | "failed" };
+
+/** What the preview gets back. */
+export type PreviewOutcome = StudioRender | { status: "invalid" | "signed-out" };
 
 export type PublishableField = "title" | "summary" | "body";
 

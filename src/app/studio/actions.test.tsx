@@ -6,7 +6,7 @@ import { notes } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
-import { BODY_LIMIT } from "@/server/notes/input";
+import { BODY_LIMIT } from "@/server/notes/limits";
 import { createNote, getNote, listRevisions, publishNote, saveDraft } from "@/server/notes/notes";
 
 const { Redirected, session, database } = vi.hoisted(() => {
@@ -89,7 +89,7 @@ describe("the studio's actions", async () => {
 
     it("logs the new note's id", async () => {
       session.owner = { id: "owner" };
-      await actions.createNoteAction().catch(() => {});
+      await expect(actions.createNoteAction()).rejects.toBeInstanceOf(Redirected);
 
       const [note] = await db.select({ id: notes.id }).from(notes);
       expect(logged()).toEqual([expect.objectContaining({ event: "note.created", note: note.id })]);
@@ -199,6 +199,18 @@ describe("the studio's actions", async () => {
       expect(database.asked).toBe(0);
     });
 
+    it("answers that the text is too heavy when the renderer gives up on it, and logs none of it", async () => {
+      session.owner = { id: "owner" };
+      const heavy = `${">".repeat(150)} TEXT-THAT-MUST-NOT-BE-LOGGED`;
+
+      expect(await actions.previewAction({ body: heavy })).toEqual({ status: "too-heavy" });
+
+      expect(logged()).toEqual([
+        expect.objectContaining({ event: "note.render", outcome: "too-heavy", why: "too-deep", length: heavy.length }),
+      ]);
+      expect(consoleText()).not.toContain("TEXT-THAT-MUST-NOT-BE-LOGGED");
+    });
+
     it.each([
       ["text over the limit", { body: "a".repeat(BODY_LIMIT + 1) }],
       ["text that is not text", { body: 5 }],
@@ -230,7 +242,7 @@ describe("the studio's actions", async () => {
 
       expect(await actions.listRevisionsAction({ id })).toEqual({
         status: "listed",
-        revisions: [{ id: revisionId, reason: "autosave", at: minute(0), title: "A title", published: false }],
+        revisions: [{ id: revisionId, reason: "autosave", at: minute(1), title: "A title", published: false }],
       });
     });
 
@@ -240,8 +252,24 @@ describe("the studio's actions", async () => {
       const outcome = await actions.revisionAction({ id, revisionId });
 
       if (outcome.status !== "found") throw new Error(`expected the copy, got "${outcome.status}"`);
-      expect(outcome.revision).toMatchObject({ id: revisionId, reason: "autosave", at: minute(0), title: "A title" });
+      expect(outcome.revision).toMatchObject({ id: revisionId, reason: "autosave", at: minute(1), title: "A title" });
       expect(renderToStaticMarkup(outcome.revision.content)).toBe("<p><strong>First.</strong></p>");
+    });
+
+    it("answers with a copy whose text is too heavy to draw, without the drawing, so it can still be restored", async () => {
+      const note = await createNote(db, {});
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: text(`${">".repeat(150)} deep`), now: minute(0) });
+      await saveDraft(db, { id: note.id, baseVersion: 2, fields: text("Shallow again."), now: minute(1) });
+      const [copy] = await listRevisions(db, note.id);
+      session.owner = { id: "owner" };
+
+      const outcome = await actions.revisionAction({ id: note.id, revisionId: copy.id });
+
+      if (outcome.status !== "found") throw new Error(`expected the copy, got "${outcome.status}"`);
+      expect(outcome.revision).toMatchObject({ id: copy.id, title: "A title", content: null });
+      expect(await actions.restoreRevisionAction({ id: note.id, revisionId: copy.id, baseVersion: 3 })).toEqual({
+        status: "restored",
+      });
     });
 
     it("finds no copy under another note's id", async () => {
@@ -295,7 +323,7 @@ describe("the studio's actions", async () => {
       const note = await createNote(db, { title: TITLE });
       session.owner = { id: "owner" };
 
-      expect(await actions.deleteNoteAction({ id: note.id })).toEqual({ status: "deleted" });
+      expect(await actions.deleteNoteAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "deleted" });
 
       expect(await noteCount()).toBe(0);
       expect(logged()).toEqual([expect.objectContaining({ event: "note.delete", note: note.id, outcome: "deleted" })]);
@@ -308,7 +336,7 @@ describe("the studio's actions", async () => {
       await publishNote(db, { id: note.id, baseVersion: 1 });
       session.owner = { id: "owner" };
 
-      expect(await actions.deleteNoteAction({ id: note.id })).toEqual({ status: "published" });
+      expect(await actions.deleteNoteAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "published" });
 
       expect(await noteCount()).toBe(1);
       expect(logged()).toEqual([expect.objectContaining({ event: "note.delete", note: note.id, outcome: "published" })]);
@@ -318,10 +346,32 @@ describe("the studio's actions", async () => {
       session.owner = { id: "owner" };
       const gone = "00000000-0000-4000-8000-00000000000f";
 
-      expect(await actions.deleteNoteAction({ id: gone })).toEqual({ status: "not-found" });
+      expect(await actions.deleteNoteAction({ id: gone, baseVersion: 1 })).toEqual({ status: "not-found" });
     });
 
-    it.each([undefined, {}, { id: "not-a-uuid" }, { id: "00000000-0000-4000-8000-00000000000f", force: true }])(
+    it("refuses a delete from a tab that has not seen the note's newest text", async () => {
+      const note = await createNote(db, { title: TITLE });
+      await saveDraft(db, {
+        id: note.id,
+        baseVersion: 1,
+        fields: { title: TITLE, summary: "", topic: null, project: null, body: "Written in the other tab." },
+      });
+      session.owner = { id: "owner" };
+
+      expect(await actions.deleteNoteAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "conflict" });
+
+      expect(await noteCount()).toBe(1);
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.delete", note: note.id, outcome: "conflict" })]);
+    });
+
+    it.each([
+      undefined,
+      {},
+      { id: "not-a-uuid", baseVersion: 1 },
+      { id: "00000000-0000-4000-8000-00000000000f" },
+      { id: "00000000-0000-4000-8000-00000000000f", baseVersion: 0 },
+      { id: "00000000-0000-4000-8000-00000000000f", baseVersion: 1, force: true },
+    ])(
       "refuses malformed input %#",
       async (input) => {
         await createNote(db, { title: TITLE });
@@ -345,7 +395,7 @@ describe("the studio's actions", async () => {
         },
       } as unknown as Database;
 
-      const outcome = await actions.deleteNoteAction({ id: note.id }).finally(() => {
+      const outcome = await actions.deleteNoteAction({ id: note.id, baseVersion: 1 }).finally(() => {
         database.current = db;
       });
 

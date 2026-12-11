@@ -4,7 +4,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    scroll-padding-top: 24px;
+    /* --stuck-top is the height of a bar that stays at the top of the window, where a page has one. */
+    scroll-padding-top: calc(var(--stuck-top, 0px) + 24px);
   }
 
   body {
@@ -260,6 +261,26 @@
     font-weight: 700;
   }
 
+  /* Something that went right and is worth a line, such as a restore. */
+  .notice-done {
+    border-color: var(--color-ink);
+  }
+
+  /* A question that has to be answered before anything else, such as "delete this?". */
+  .dialog {
+    margin: auto;
+    width: min(30rem, calc(100vw - 32px));
+    padding: 24px;
+    border: var(--rule-heavy) solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--color-ink);
+  }
+
+  .dialog::backdrop {
+    background: rgb(18 18 18 / 0.55);
+  }
+
   /* ───── The editor ───── */
 
   /* Stays in view while the text scrolls, so "saved or not" is always on screen. */
@@ -280,7 +301,13 @@
   .save-status {
     font-family: var(--font-mono);
     font-size: 14px;
-    white-space: nowrap;
+  }
+
+  /* While a save problem stands, the line is the way to the notice that explains it. */
+  .save-status .tool {
+    border-color: var(--color-pen-deep);
+    color: var(--color-pen-deep);
+    font-family: var(--font-sans);
   }
 
   /* Only a save that needs attention is loud. "Not saved yet" comes and goes with every pause in typing. */
@@ -308,6 +335,12 @@
     padding: clamp(18px, 2.4vw, 28px);
   }
 
+  /* A long word, address or piece of inline code breaks rather than run off a narrow screen. */
+  .sheet.preview,
+  .note-body {
+    overflow-wrap: anywhere;
+  }
+
   /* One kept copy in the history list. The whole row is the button. */
   .history-row {
     display: flex;
@@ -322,7 +355,10 @@
     cursor: pointer;
   }
 
+  /* The fill alone is too faint a difference, and forced colours remove it. The bar on the left survives both. */
   .history-row[aria-current="true"] {
+    padding-left: 6px;
+    border-left: 6px solid var(--color-ink);
     background: var(--color-mark);
   }
 
@@ -587,13 +623,34 @@
   }
 }
 
-/* Beside the editor, the preview stays in view and scrolls by itself. */
+/* Beside the editor, the preview stays in view, under the bar, and scrolls by itself. */
 @media (min-width: 1024px) {
   .preview-pane {
     position: sticky;
-    top: 72px;
-    max-height: calc(100dvh - 96px);
+    top: calc(var(--stuck-top, 56px) + 16px);
+    max-height: calc(100dvh - var(--stuck-top, 56px) - 40px);
     overflow-y: auto;
+  }
+
+  /* The pane cuts off a ring drawn outside the box, so here the ring is drawn inside. */
+  .preview-pane :is(section, article, .history-row):focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* A window this short is a page zoomed far in. The bar must not take half of it. */
+@media (max-height: 480px) {
+  .editor-bar {
+    position: static;
+  }
+}
+
+/* Forced colours remove fills, and a pressed button is told from the others by its fill. */
+@media (forced-colors: active) {
+  .tool[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 }
 

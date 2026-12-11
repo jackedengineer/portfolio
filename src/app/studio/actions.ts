@@ -3,11 +3,10 @@
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db/client";
-import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
-import { draftInput, noteRef, previewInput, restoreInput, revisionRef } from "@/server/notes/input";
+import { deleteInput, draftInput, noteRef, previewInput, restoreInput, revisionRef } from "@/server/notes/input";
 import {
   createNote,
   deleteNote,
@@ -16,6 +15,7 @@ import {
   restoreRevision,
   saveDraft,
 } from "@/server/notes/notes";
+import { renderForStudio } from "@/server/notes/studio-render";
 import type {
   DeleteOutcome,
   PreviewOutcome,
@@ -68,21 +68,13 @@ export async function saveDraftAction(input: unknown): Promise<SaveOutcome> {
   }
 }
 
-/**
- * Render the editor's text for the preview. It calls the function the public
- * note page calls, so the preview cannot drift from what readers will see.
- */
+/** Render the editor's text for the preview. Nothing is stored. */
 export async function previewAction(input: unknown): Promise<PreviewOutcome> {
   if (!(await currentOwner())) return { status: "signed-out" };
 
   const parsed = previewInput.safeParse(input);
   if (!parsed.success) return { status: "invalid" };
-  try {
-    return { status: "rendered", content: (await renderMarkdown(parsed.data.body)).content };
-  } catch (error) {
-    logEvent("note.preview", { outcome: "failed", code: errorCode(error) });
-    return { status: "failed" };
-  }
+  return renderForStudio(parsed.data.body);
 }
 
 /** The copies kept of a note, for the history panel. */
@@ -109,8 +101,10 @@ export async function revisionAction(input: unknown): Promise<RevisionOutcome> {
   try {
     const copy = await getRevision(getDb(), id, revisionId);
     if (!copy) return { status: "not-found" };
-    const { content } = await renderMarkdown(copy.body);
+    const drawn = await renderForStudio(copy.body);
+    if (drawn.status === "failed") return { status: "failed" };
     const { reason, at, title, summary } = copy;
+    const content = drawn.status === "rendered" ? drawn.content : null;
     return { status: "found", revision: { id: copy.id, reason, at, title, summary, content } };
   } catch (error) {
     logEvent("note.history", { note: id, revision: revisionId, outcome: "failed", code: errorCode(error) });
@@ -140,11 +134,11 @@ export async function restoreRevisionAction(input: unknown): Promise<RestoreOutc
 export async function deleteNoteAction(input: unknown): Promise<DeleteOutcome> {
   if (!(await currentOwner())) return { status: "signed-out" };
 
-  const parsed = noteRef.safeParse(input);
+  const parsed = deleteInput.safeParse(input);
   if (!parsed.success) return { status: "invalid" };
   const { id } = parsed.data;
   try {
-    const result = await deleteNote(getDb(), id);
+    const result = await deleteNote(getDb(), parsed.data);
     const outcome = result.ok ? "deleted" : result.reason;
     logEvent("note.delete", { note: id, outcome });
     return { status: outcome };

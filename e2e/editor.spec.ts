@@ -65,6 +65,8 @@ test.describe("the editor", () => {
 
     await expect(page.getByText(/^Saved at \d/)).toBeVisible({ timeout: 700 });
     expect((await getNote(db, note.id))?.body).toBe("Saved by the keyboard.");
+    // The save line is not read out by itself, so someone who asked for a save is told in words.
+    await expect(page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toHaveCount(1);
   });
 
   test("refuses a save from a stale tab, keeps that tab's text on screen and overwrites nothing", async ({ context }) => {
@@ -81,7 +83,7 @@ test.describe("the editor", () => {
     const problem = second.getByRole("main").getByRole("alert");
     await expect(problem).toContainText("changed somewhere else");
     await expect(problem).toContainText("Nothing was overwritten");
-    await expect(second.getByText("Not saved", { exact: true })).toBeVisible();
+    await expect(second.getByRole("button", { name: "Not saved. What to do" })).toBeVisible();
     await expect(second.getByLabel("Text")).toHaveText("Written in the second tab.");
 
     // More typing in the stale tab still changes nothing.
@@ -142,6 +144,48 @@ test.describe("the editor", () => {
 
       await expect(page.getByText(/^Saved at \d/)).toBeVisible();
       await expect(page.getByRole("main").getByRole("alert")).toBeEmpty();
+      // The button that was pressed has gone with its notice. The focus is on the line that says how it went.
+      await expect(page.locator(".save-status")).toBeFocused();
+    });
+
+    test("a save that gets through by itself is told to a screen reader", async ({ page }) => {
+      await page.unroute("**/studio/notes/**");
+
+      // Nothing is pressed. The editor tries again after five seconds.
+      await expect(page.getByText(/^Saved at \d/)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("status").filter({ hasText: "Saved. The earlier problem is over." })).toHaveCount(1);
+    });
+
+    test("the notice is said once and then stands still, however often the save is tried", async ({ page }) => {
+      const notice = page.getByRole("main").getByRole("alert");
+      await notice.evaluate((element) => {
+        const seen = { changes: 0 };
+        Object.assign(window, { noticeSeen: seen });
+        new MutationObserver((records) => {
+          seen.changes += records.length;
+        }).observe(element, { childList: true, characterData: true, subtree: true });
+      });
+
+      // Each of these is a save that fails: two pauses in typing, and "Try now".
+      await page.getByLabel("Text").fill("Text the site never received, and more.");
+      await page.waitForTimeout(1_200);
+      await page.getByLabel("Text").fill("Text the site never received, and more still.");
+      await page.waitForTimeout(1_200);
+      await page.getByRole("button", { name: "Try now" }).click();
+      await expect(page.getByRole("status").filter({ hasText: /^Not saved\.$/ })).toHaveCount(1);
+
+      await expect(notice).toContainText("did not reach the site");
+      expect(await page.evaluate(() => (window as unknown as { noticeSeen: { changes: number } }).noticeSeen.changes)).toBe(0);
+      // A press that changed nothing on screen must not leave the keyboard nowhere.
+      await expect(page.getByRole("button", { name: "Try now" })).toBeFocused();
+    });
+
+    test("the save line leads to the notice for as long as the problem stands", async ({ page }) => {
+      const notice = page.locator(".notice").filter({ hasText: "did not reach the site" });
+
+      await page.getByRole("button", { name: "Not saved. What to do" }).click();
+
+      await expect(notice).toBeFocused();
     });
   });
 
@@ -152,7 +196,7 @@ test.describe("the editor", () => {
     await context.clearCookies();
 
     await page.getByLabel("Text").fill("Typed while signed out.");
-    await expect(page.getByRole("main").getByRole("alert")).toContainText("Your session has ended");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("You have been signed out");
     await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
     await expect(page.getByLabel("Text")).toHaveText("Typed while signed out.");
     expect((await getNote(db, note.id))?.body).toBe("");
@@ -195,7 +239,7 @@ test.describe("the editor", () => {
     const [sample] = await db.select({ id: notes.id }).from(notes).where(eq(notes.slug, "cite-the-page-or-dont-answer"));
     await page.goto(`/studio/notes/${sample.id}`);
     const bar = page.locator(".editor-bar");
-    await expect(bar.getByText("Published", { exact: true })).toBeVisible();
+    await expect(bar.getByText("State: Published", { exact: true })).toBeVisible();
 
     await page.getByRole("textbox", { name: "Text" }).click();
     await page.keyboard.press("Control+End");
@@ -203,7 +247,7 @@ test.describe("the editor", () => {
     await expect(bar.getByText("Unpublished changes")).toBeVisible();
 
     await page.keyboard.press("Backspace");
-    await expect(bar.getByText("Published", { exact: true })).toBeVisible();
+    await expect(bar.getByText("State: Published", { exact: true })).toBeVisible();
   });
 
   test.describe("the Markdown editor", () => {
@@ -241,7 +285,7 @@ test.describe("the editor", () => {
     test("the buttons write a TL;DR, a margin note and a code sample", async ({ page }) => {
       const note = await createNote(db, { title: "Blocks from the buttons" });
       await page.goto(`/studio/notes/${note.id}`);
-      const toolbar = page.getByRole("toolbar", { name: "Formatting" });
+      const toolbar = page.getByRole("group", { name: "Formatting" });
       const text = page.getByRole("textbox", { name: "Text" });
 
       await toolbar.getByRole("button", { name: "TL;DR" }).click();
@@ -263,7 +307,7 @@ test.describe("the editor", () => {
     test("the buttons work on the selection too", async ({ page }) => {
       const note = await createNote(db, { title: "Buttons on a selection" });
       await page.goto(`/studio/notes/${note.id}`);
-      const toolbar = page.getByRole("toolbar", { name: "Formatting" });
+      const toolbar = page.getByRole("group", { name: "Formatting" });
       const text = page.getByRole("textbox", { name: "Text" });
 
       await text.fill("word");
@@ -296,6 +340,39 @@ test.describe("the editor", () => {
       expect(await insideEditor()).toBe(false);
       // Tab moved on. It did not write a tab into the note, which still shows its placeholder.
       await expect(text).toHaveText("Write the note in Markdown.");
+    });
+
+    test("tells its keys where they can be read, and names the right modifier for this keyboard", async ({ page }) => {
+      const note = await createNote(db, { title: "Keys that can be found" });
+      await page.goto(`/studio/notes/${note.id}`);
+      const text = page.getByRole("textbox", { name: "Text" });
+      await expect(text).toBeEditable();
+
+      await expect(text).toHaveAccessibleDescription(/Tab moves to the next control; it does not indent/);
+      await expect(page.getByText("To indent a line press Ctrl+], and Ctrl+[ to take it back.")).toBeVisible();
+      // The test browser reports a Linux keyboard, where the modifier is Control and never the Windows key.
+      const bold = page.getByRole("group", { name: "Formatting" }).getByRole("button", { name: "Bold" });
+      await expect(bold).toHaveAttribute("aria-keyshortcuts", "Control+B");
+    });
+
+    test("says how long is too long, on the editor itself and in the notice", async ({ page }) => {
+      const note = await createNote(db, { title: "Too long to save" });
+      await page.goto(`/studio/notes/${note.id}`);
+      const text = page.getByRole("textbox", { name: "Text" });
+      await expect(text).toBeEditable();
+
+      await text.fill("a".repeat(200_001));
+
+      await expect(page.getByRole("main").getByRole("alert")).toContainText(
+        "The text is too long to save: 200,001 characters, and the most is 200,000.",
+      );
+      await expect(text).toHaveAttribute("aria-invalid", "true");
+      await expect(text).toHaveAccessibleDescription(/The text is 200,001 characters long/);
+
+      await text.press("Backspace");
+      await expect(page.getByText(/^Saved at \d/)).toBeVisible();
+      await expect(text).not.toHaveAttribute("aria-invalid", "true");
+      expect((await getNote(db, note.id))?.body).toHaveLength(200_000);
     });
   });
 });

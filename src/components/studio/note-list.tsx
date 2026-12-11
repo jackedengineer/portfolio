@@ -20,6 +20,8 @@ const editedAt = new Intl.DateTimeFormat("en-GB", {
 export function StateChip({ state }: { state: NoteState }) {
   return (
     <span className="chip" data-state={state}>
+      {/* Alone in the editor's bar, "Draft" says nothing about what it describes. */}
+      <span className="sr-only">State: </span>
       {STATE_LABEL[state]}
     </span>
   );
@@ -31,7 +33,8 @@ export function NoteList({ notes }: { notes: NoteSummary[] }) {
     return <p className="t-lede">No notes yet. Start the first one with &ldquo;New note&rdquo;.</p>;
   }
   return (
-    <ul className="flex flex-col border-t-[length:var(--rule-heavy)] border-ink">
+    // The role is spelled out because a list without markers is not announced as a list by every screen reader.
+    <ul role="list" className="flex flex-col border-t-[length:var(--rule-heavy)] border-ink">
       {notes.map((note) => (
         <li key={note.id}>
           <Link

@@ -4,6 +4,7 @@ import type { Database } from "@/db/database";
 import type { NoteId, RevisionId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 
+import { HISTORY_LIMIT } from "./limits";
 import { slugify } from "./slug";
 import type {
   DeleteResult,
@@ -99,6 +100,15 @@ type NoteRow = typeof notes.$inferSelect;
 
 const sameText = (one: DraftFields, other: DraftFields) => DRAFT_FIELDS.every((field) => one[field] === other[field]);
 
+/** Only the text of a row, for copying into another. */
+const textOf = ({ title, summary, topic, project, body }: DraftFields): DraftFields => ({
+  title,
+  summary,
+  topic,
+  project,
+  body,
+});
+
 /** The newest copy kept of a note, whatever it was kept for. */
 async function newestCopy(db: Database, id: NoteId) {
   const [newest] = await db
@@ -133,8 +143,13 @@ async function writeText(tx: Database, note: NoteRow, fields: DraftFields, now: 
 
 /**
  * Store the editor's text, unless the note has moved on since the editor read
- * it. A copy of the text is kept for the history, unless a copy of any kind
- * was kept in the last ten minutes or the newest copy holds this very text.
+ * it.
+ *
+ * The text being replaced is kept for the history first, unless a copy of any
+ * kind was kept in the last ten minutes, or there was no text yet, or the
+ * newest copy already holds it. It is the outgoing text that is kept, not the
+ * incoming: the last text of a day's writing is then safe before the next
+ * day's first keystroke replaces it.
  */
 export async function saveDraft(
   db: Database,
@@ -144,31 +159,39 @@ export async function saveDraft(
     // Locked, so of two saves made from the same version the second waits and then sees the first.
     const [note] = await tx.select().from(notes).where(eq(notes.id, input.id)).for("update");
     if (!note) return { ok: false, reason: "not-found" };
-    if (note.version !== input.baseVersion) {
-      return { ok: false, reason: "conflict", currentVersion: note.version };
-    }
-    // Typed and deleted again, say. Nothing is written, so the note keeps its place in the list and its history.
+    /*
+      The text is already what is stored. It was typed and deleted again, or this
+      save arrived before, its answer was lost on the way back, and the editor is
+      sending it again. Nothing is written, whatever version the save names, so
+      the note keeps its place in the list and its history.
+    */
     if (sameText(note, input.fields)) {
       const state = await stateOf(tx, note.id);
       return { ok: true, version: note.version, savedAt: note.updatedAt, slug: note.slug, state };
     }
+    if (note.version !== input.baseVersion) {
+      return { ok: false, reason: "conflict", currentVersion: note.version };
+    }
 
     const now = input.now ?? new Date();
-    const { version, slug } = await writeText(tx, note, input.fields, now);
-
     const newest = await newestCopy(tx, note.id);
     const due = !newest || now.getTime() - newest.createdAt.getTime() > COPY_EVERY_MS;
-    if (due && !(newest && sameText(newest, input.fields))) {
-      await tx
-        .insert(revisions)
-        .values({ noteId: note.id, reason: "autosave", noteVersion: version, ...input.fields, createdAt: now });
+    if (due && note.body.trim() !== "" && !(newest && sameText(newest, note))) {
+      await tx.insert(revisions).values({
+        noteId: note.id,
+        reason: "autosave",
+        noteVersion: note.version,
+        ...textOf(note),
+        createdAt: now,
+      });
     }
+    const { version, slug } = await writeText(tx, note, input.fields, now);
     return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
   });
 }
 
-/** Every copy kept of a note, newest first. */
-export async function listRevisions(db: Database, id: NoteId): Promise<RevisionSummary[]> {
+/** The copies kept of a note, newest first, and no more of them than the history shows. */
+export async function listRevisions(db: Database, id: NoteId, limit = HISTORY_LIMIT): Promise<RevisionSummary[]> {
   return db
     .select({
       id: revisions.id,
@@ -180,7 +203,8 @@ export async function listRevisions(db: Database, id: NoteId): Promise<RevisionS
     .from(revisions)
     .innerJoin(notes, eq(notes.id, revisions.noteId))
     .where(eq(revisions.noteId, id))
-    .orderBy(desc(revisions.createdAt));
+    .orderBy(desc(revisions.createdAt))
+    .limit(limit);
 }
 
 /** One kept copy with its text. The note's id is asked for too, so a copy is only ever read through its own note. */
@@ -230,16 +254,11 @@ export async function restoreRevision(
         noteId: note.id,
         reason: "restore",
         noteVersion: note.version,
-        title: note.title,
-        summary: note.summary,
-        topic: note.topic,
-        project: note.project,
-        body: note.body,
+        ...textOf(note),
         createdAt: now,
       });
     }
-    const { title, summary, topic, project, body } = copy;
-    const { version, slug } = await writeText(tx, note, { title, summary, topic, project, body }, now);
+    const { version, slug } = await writeText(tx, note, textOf(copy), now);
     return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
   });
 }
@@ -248,19 +267,22 @@ export async function restoreRevision(
  * Delete a note that has never been published, with the copies kept of it.
  *
  * A note with an entry number is refused, public now or not: its number and
- * its address have been given out, and readers may hold links to both. The
- * rule is part of the delete itself, so a note published at the same moment
- * is not deleted.
+ * its address have been given out, and readers may hold links to both. So is
+ * a delete that names an older version: that tab has not seen the text it
+ * would delete. Both rules are part of the delete itself, so a note published
+ * or saved at the same moment is not deleted.
  */
-export async function deleteNote(db: Database, id: NoteId): Promise<DeleteResult> {
+export async function deleteNote(db: Database, input: { id: NoteId; baseVersion: number }): Promise<DeleteResult> {
   const deleted = await db
     .delete(notes)
-    .where(and(eq(notes.id, id), isNull(notes.no)))
+    .where(and(eq(notes.id, input.id), isNull(notes.no), eq(notes.version, input.baseVersion)))
     .returning({ id: notes.id });
   if (deleted.length > 0) return { ok: true };
 
-  const [note] = await db.select({ id: notes.id }).from(notes).where(eq(notes.id, id));
-  return { ok: false, reason: note ? "published" : "not-found" };
+  const [note] = await db.select({ no: notes.no, version: notes.version }).from(notes).where(eq(notes.id, input.id));
+  if (!note) return { ok: false, reason: "not-found" };
+  if (note.no !== null) return { ok: false, reason: "published" };
+  return { ok: false, reason: "conflict", currentVersion: note.version };
 }
 
 /**

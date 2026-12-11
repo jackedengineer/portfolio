@@ -3,10 +3,10 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState, type TransactionSpec } from "@codemirror/state";
+import { Compartment, EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { type BlockKind, insertBlock, linkSelection, wrapSelection } from "./editor-commands";
 
@@ -82,14 +82,30 @@ type Props = {
   initialText: string;
   /** The id of the visible label, which names the editor for a screen reader. */
   labelledBy: string;
+  /** True while the text cannot be saved as it stands. */
+  invalid: boolean;
+  /** The id of the sentence that says why, which is on the page only while `invalid` is true. */
+  problemId: string;
   onChange: (text: string) => void;
 };
 
-/** The Markdown editor. It is only ever loaded inside the studio. */
-export default function MarkdownEditor({ initialText, labelledBy, onChange }: Props) {
+/** Where the bar at the top of the window ends. The caret is kept below it. */
+const underTheBar = () => ({ top: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0 });
+
+/**
+ * The Markdown editor. It is only ever loaded inside the studio, and only in
+ * a browser, which is why it may ask what kind of keyboard it is talking to.
+ */
+export function MarkdownEditor({ initialText, labelledBy, invalid, problemId, onChange }: Props) {
+  const keysId = useId();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const opened = useRef({ initialText, onChange });
+  /** The part of the editor's setup that changes after it is made: whether the text is marked as wrong. */
+  const [validity] = useState(() => new Compartment());
+  // The keys are bound as "Mod": Command on Apple keyboards and Control on the rest.
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const mod = mac ? "Cmd" : "Ctrl";
   /** The text, cursor and undo history as they were when the page was last hidden. */
   const kept = useRef<EditorState | null>(null);
   useEffect(() => {
@@ -117,6 +133,8 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
             syntaxHighlighting(marks),
             look,
             EditorView.lineWrapping,
+            // The window scrolls, not the editor, and the editor would otherwise take the window's very top as free.
+            EditorView.scrollMargins.of(underTheBar),
             placeholder("Write the note in Markdown."),
             EditorView.contentAttributes.of({
               "aria-labelledby": labelledBy,
@@ -124,6 +142,7 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
               spellcheck: "true",
               autocapitalize: "sentences",
             }),
+            validity.of(EditorView.contentAttributes.of({ "aria-describedby": keysId })),
             EditorView.updateListener.of((update) => {
               if (update.docChanged) opened.current.onChange(update.state.doc.toString());
             }),
@@ -141,7 +160,17 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
       created.destroy();
       view.current = null;
     };
-  }, [labelledBy]);
+  }, [labelledBy, keysId, validity]);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: validity.reconfigure(
+        EditorView.contentAttributes.of(
+          invalid ? { "aria-invalid": "true", "aria-describedby": `${problemId} ${keysId}` } : { "aria-describedby": keysId },
+        ),
+      ),
+    });
+  }, [invalid, problemId, keysId, validity]);
 
   function use(command: Command) {
     if (!view.current) return;
@@ -151,7 +180,8 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
 
   return (
     <div className="flex flex-col gap-2">
-      <div role="toolbar" aria-label="Formatting" className="flex flex-wrap gap-2">
+      {/* A group and not a toolbar: a toolbar promises arrow keys between its buttons, and each of these is a Tab stop. */}
+      <div role="group" aria-label="Formatting" className="flex flex-wrap gap-2">
         {TOOLS.map(({ label, hint, command }) => (
           <button
             key={label}
@@ -160,14 +190,17 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
             // Keeps the selection in the text while the button is pressed with a mouse or finger.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => use(command)}
-            aria-keyshortcuts={hint ? `Control+${hint} Meta+${hint}` : undefined}
-            title={hint ? `${label} (Ctrl or ⌘ + ${hint})` : undefined}
+            aria-keyshortcuts={hint ? `${mac ? "Meta" : "Control"}+${hint}` : undefined}
           >
             {label}
           </button>
         ))}
       </div>
       <div ref={host} />
+      <p id={keysId} className="hint">
+        Tab moves to the next control; it does not indent. To indent a line press {mod}+], and {mod}+[ to take it back.
+        Bold is {mod}+B, italic {mod}+I, link {mod}+K, and {mod}+S saves now.
+      </p>
     </div>
   );
 }

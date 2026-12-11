@@ -19,7 +19,36 @@ const SIGNED_OUT = { cookies: [], origins: [] };
 const fitsItsWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-/** A draft with every kind of block the editor and the preview have to show, and two kept copies. */
+/**
+ * What runs past the right edge of the window. The page cuts off anything
+ * that does, without adding sideways scroll, so `fitsItsWidth` cannot see it.
+ * A table or a code sample scrolls inside its own box and is not counted.
+ */
+const runsOffTheEdge = (page: Page, within: string) =>
+  page.evaluate((selector) => {
+    const scrolls = (element: Element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowX);
+    const inAScroller = (element: Element) => {
+      for (let up = element.parentElement; up; up = up.parentElement) if (scrolls(up)) return true;
+      return false;
+    };
+    return [...document.querySelectorAll(`${selector} *`)]
+      .filter((element) => element.getClientRects().length > 0 && !inAScroller(element))
+      .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .map((element) => `${element.tagName.toLowerCase()}: ${(element.textContent ?? "").slice(0, 30)}`);
+  }, within);
+
+/** True when the control that has the focus sits, in whole or in part, behind the bar at the top of the window. */
+const focusIsBehindTheBar = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector(".editor-bar");
+    const focused = document.activeElement;
+    if (!bar || !focused || focused === document.body || bar.contains(focused)) return false;
+    const stuck = bar.getBoundingClientRect();
+    const box = focused.getBoundingClientRect();
+    return box.top < stuck.bottom - 1 && box.bottom > stuck.top;
+  });
+
+/** A draft with every kind of block the editor and the preview have to show, and a kept copy. */
 async function fullNote(): Promise<NoteId> {
   const note = await createNote(db, { title: "A note with everything in it" });
   const body = [
@@ -229,5 +258,104 @@ test.describe("the studio", () => {
     await expect.poll(outline).toBe("none");
     await page.getByRole("textbox", { name: "Text" }).focus();
     await expect.poll(outline).toBe("solid");
+  });
+  /*
+    The bar that says "saved or not" stays at the top of the window, and on a
+    narrow screen it is three rows tall. Whatever is scrolled into view, by
+    Tab or by the caret, has to come to rest below it.
+  */
+  test.describe("on a narrow screen, under the bar that stays at the top", () => {
+    test.use({ viewport: { width: 320, height: 640 } });
+
+    async function longNote(): Promise<NoteId> {
+      const note = await createNote(db, { title: "Long enough to scroll" });
+      const body = Array.from({ length: 120 }, (_, line) => `Line ${line + 1} of a long note.`).join("\n\n");
+      const fields = { title: "Long enough to scroll", summary: "One line.", topic: "Systems", project: null, body };
+      const saved = await saveDraft(db, { id: note.id, baseVersion: 1, fields });
+      if (!saved.ok) throw new Error("seed");
+      return note.id;
+    }
+
+    test("no control that Shift+Tab reaches is left behind the bar", async ({ page }) => {
+      await openEditor(page, await longNote());
+      await page.getByRole("textbox", { name: "Text" }).click();
+      await page.keyboard.press("Control+End");
+
+      const hidden: string[] = [];
+      for (let stop = 0; stop < 16; stop += 1) {
+        await page.keyboard.press("Shift+Tab");
+        await page.waitForTimeout(60);
+        if (await focusIsBehindTheBar(page)) {
+          hidden.push(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 60) ?? ""));
+        }
+      }
+
+      expect(hidden).toEqual([]);
+    });
+
+    test("the caret is not behind the bar after a jump to the top of a long text", async ({ page }) => {
+      await openEditor(page, await longNote());
+      const text = page.getByRole("textbox", { name: "Text" });
+      await text.click();
+      await page.keyboard.press("Control+End");
+      await expect(text.locator(".cm-line").last()).toBeInViewport();
+
+      await page.keyboard.press("Control+Home");
+
+      const firstLine = text.locator(".cm-line").first();
+      await expect(firstLine).toBeInViewport();
+      const clear = await page.evaluate(() => {
+        const bar = document.querySelector(".editor-bar")!.getBoundingClientRect();
+        const line = document.querySelector(".cm-content .cm-line")!.getBoundingClientRect();
+        return line.top >= bar.bottom - 1;
+      });
+      expect(clear).toBe(true);
+    });
+
+    test("a long word or piece of code is broken, not cut off at the edge", async ({ page }) => {
+      const note = await createNote(db, { title: "Pneumonoultramicroscopicsilicovolcanoconiosis" });
+      const body = "Call `generateAuthenticationOptionsForTheOwnerOfThisSite` first.\n\nhttps://example.com/a/very/long/address/that/has/no/spaces/in/it/at/all";
+      const fields = { title: "Pneumonoultramicroscopicsilicovolcanoconiosis", summary: "", topic: null, project: null };
+      const first = await saveDraft(db, { id: note.id, baseVersion: 1, fields: { ...fields, body }, now: new Date(Date.now() - 3_600_000) });
+      if (!first.ok) throw new Error("seed");
+      const second = await saveDraft(db, { id: note.id, baseVersion: first.version, fields: { ...fields, body: `${body}\n\nMore.` } });
+      if (!second.ok) throw new Error("seed");
+      await openEditor(page, note.id);
+      const show = page.getByRole("group", { name: "Show" });
+
+      await show.getByRole("button", { name: "Preview" }).click();
+      await expect(page.getByRole("region", { name: "Preview" })).toContainText("generateAuthenticationOptions");
+      expect(await runsOffTheEdge(page, "main")).toEqual([]);
+
+      await show.getByRole("button", { name: "History" }).click();
+      const history = page.getByRole("region", { name: "History" });
+      await history.getByRole("listitem").first().getByRole("button").click();
+      await expect(history.getByRole("article")).toContainText("generateAuthenticationOptions");
+      expect(await runsOffTheEdge(page, "main")).toEqual([]);
+    });
+  });
+
+  test("the preview can take the focus, so that the keyboard can scroll it where it scrolls by itself", async ({ page }) => {
+    // No link and no code sample: nothing in the preview takes the focus for it.
+    const note = await createNote(db, { title: "Only prose" });
+    const body = Array.from({ length: 80 }, (_, n) => `Paragraph ${n + 1} of plain prose.`).join("\n\n");
+    const saved = await saveDraft(db, {
+      id: note.id,
+      baseVersion: 1,
+      fields: { title: "Only prose", summary: "", topic: null, project: null, body },
+    });
+    if (!saved.ok) throw new Error("seed");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openEditor(page, note.id);
+    const preview = page.getByRole("region", { name: "Preview" });
+    const pane = page.locator(".preview-pane");
+
+    await preview.focus();
+    await expect(preview).toBeFocused();
+    expect(await preview.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
+    await page.keyboard.press("PageDown");
+
+    await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await accessibilityProblems(page)).toEqual([]);
   });
 });

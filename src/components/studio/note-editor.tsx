@@ -5,19 +5,20 @@ import { useRouter } from "next/navigation";
 import {
   type KeyboardEvent,
   lazy,
-  type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { deleteNoteAction, restoreRevisionAction } from "@/app/studio/actions";
-import type { RevisionId } from "@/db/ids";
-import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/input";
-import type { DeleteOutcome, DraftFields, EditableNote, RestoreOutcome } from "@/server/notes/types";
+import type { NoteId, RevisionId } from "@/db/ids";
+import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/limits";
+import type { DeleteOutcome, DraftFields, EditableNote, RestoreOutcome, StudioRender } from "@/server/notes/types";
 
 import { History } from "./history";
 import { StateChip } from "./note-list";
@@ -26,22 +27,22 @@ import { SaveProblem, SaveStatus } from "./save-status";
 import { useAutosave } from "./use-autosave";
 
 // Its own file of script, fetched when an editor page opens. No public page asks for it.
-const MarkdownEditor = lazy(() => import("./markdown-editor"));
+const MarkdownEditor = lazy(() => import("./markdown-editor").then((module) => ({ default: module.MarkdownEditor })));
 
 const LABELS = { write: "Write", preview: "Preview", history: "History" };
 const LEAVE_QUESTION = "This note has text that is not saved. Leave without saving it?";
 const NOT_RESTORED: Record<Exclude<RestoreOutcome["status"], "restored">, string> = {
   conflict: "This note was changed somewhere else, so nothing was restored. Reload the page to see its newest text.",
   "not-found": "That copy is no longer there, so nothing was restored.",
-  "signed-out": "Your session has ended, so nothing was restored. Sign in from another tab, then try again.",
-  invalid: "The site could not restore that copy.",
+  "signed-out": "You have been signed out, so nothing was restored. Sign in from another tab, then try again.",
+  invalid: "The site could not restore that copy. Reload the page and try again.",
   failed: "The site could not restore that copy. Try again in a moment.",
 };
-const DELETE_QUESTION = "Delete this draft and its history? This cannot be undone.";
 const NOT_DELETED: Record<Exclude<DeleteOutcome["status"], "deleted" | "not-found">, string> = {
   published: "This note has been published, so it cannot be deleted. Reload the page to see it as it is now.",
-  "signed-out": "Your session has ended, so nothing was deleted. Sign in from another tab, then try again.",
-  invalid: "The site could not delete this note.",
+  conflict: "This note was changed somewhere else, so it was not deleted. Reload the page to see its newest text.",
+  "signed-out": "You have been signed out, so nothing was deleted. Sign in from another tab, then try again.",
+  invalid: "The site could not delete this note. Reload the page and try again.",
   failed: "The site could not delete this note. Try again in a moment.",
 };
 
@@ -56,12 +57,46 @@ function useHydrated() {
   );
 }
 
+/*
+  A restore ends by loading the page again, which is the sure way to replace
+  the editor's text and its undo history. The fresh page has to say that the
+  restore worked, so the copy's date is left where the fresh page can find it.
+  A browser that keeps nothing loses only that sentence.
+*/
+const restoredKey = (id: NoteId) => `studio:restored:${id}`;
+
+function leaveRestored(id: NoteId, label: string): boolean {
+  try {
+    sessionStorage.setItem(restoredKey(id), label);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findRestored(id: NoteId): string | null {
+  try {
+    return sessionStorage.getItem(restoredKey(id));
+  } catch {
+    return null;
+  }
+}
+
+function forgetRestored(id: NoteId): boolean {
+  try {
+    sessionStorage.removeItem(restoredKey(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type Props = {
   note: EditableNote;
   /** The names a note can be filed under. */
   projects: string[];
-  /** The note's text, rendered on the server for the preview's first showing. */
-  preview: ReactNode;
+  /** The note's text, rendered on the server for the preview's first showing, or why it could not be. */
+  preview: StudioRender;
 };
 
 export function NoteEditor({ note, projects, preview }: Props) {
@@ -75,7 +110,6 @@ export function NoteEditor({ note, projects, preview }: Props) {
     project: note.project,
     body: note.body,
   });
-  const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
@@ -83,32 +117,62 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const [half, setHalf] = useState<"write" | "side">("write");
   /** What the half beside the editor holds. */
   const [side, setSide] = useState<"preview" | "history">("preview");
-  const { state, stored, edit, saveNow, unsaved, version, stop } = useAutosave(note);
-  /** Set when the page is about to be loaded again on purpose, so the browser's own question is not asked as well. */
-  const leaving = useRef(false);
+  /** Good news that is worth a line on the page: a restore that worked. */
+  const [done, setDone] = useState("");
+  const { state, trouble, said, say, stored, edit, saveNow, unsaved, version, stop } = useAutosave(note);
+  const bar = useRef<HTMLDivElement>(null);
+  const saveLine = useRef<HTMLParagraphElement>(null);
+  const troubleNotice = useRef<HTMLDivElement>(null);
+  const historyPanel = useRef<HTMLElement>(null);
+  const deleteQuestion = useRef<HTMLDialogElement>(null);
 
-  function change(patch: Partial<DraftFields>) {
-    const next = { ...fields, ...patch };
-    setFields(next);
-    edit(next);
-  }
+  // Built from the newest fields and not from the last render's, so two changes before a render both count.
+  const newest = useRef(fields);
+  const change = useCallback(
+    (patch: Partial<DraftFields>) => {
+      const next = { ...newest.current, ...patch };
+      newest.current = next;
+      setFields(next);
+      setDone("");
+      edit(next);
+    },
+    [edit],
+  );
+  const changeBody = useCallback((body: string) => change({ body }), [change]);
 
-  // The editor is created once and keeps the function it was given, so it is handed one that always sees the latest fields.
-  const changeRef = useRef(change);
   useEffect(() => {
-    changeRef.current = change;
-  });
-
-  const clean = state.phase === "saved";
-
-  useEffect(() => {
-    if (clean) return;
-    const ask = (event: BeforeUnloadEvent) => {
-      if (!leaving.current) event.preventDefault();
+    /*
+      The bar stays at the top of the window. The page is told how tall it is,
+      so that a field brought into view by Tab, or the line the caret is on,
+      never comes to rest behind it.
+    */
+    const stuck = bar.current;
+    if (!stuck) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const covers = getComputedStyle(stuck).position === "sticky" ? stuck.offsetHeight : 0;
+      root.style.setProperty("--stuck-top", `${covers}px`);
     };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [clean]);
+    const watch = new ResizeObserver(measure);
+    watch.observe(stuck);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
+      root.style.removeProperty("--stuck-top");
+    };
+  }, [deleted]);
+
+  useEffect(() => {
+    const label = findRestored(note.id);
+    if (label === null) return;
+    // Said a moment after the page is up. A status that is already there when a screen reader arrives is not read out.
+    const timer = setTimeout(() => {
+      forgetRestored(note.id);
+      setDone(`Restored the copy from ${label}. The text it replaced is in the history.`);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [note.id]);
 
   useEffect(() => {
     // A phone may never fire "beforeunload". A hidden page is the last moment that is sure to come.
@@ -141,42 +205,66 @@ export function NoteEditor({ note, projects, preview }: Props) {
     return () => document.removeEventListener("click", onClick, true);
   }, [router, saveNow, unsaved]);
 
+  /** Save because the owner asked, and tell a screen reader how it went: the save line is not read out by itself. */
+  async function saveAndSay(fromNotice: boolean) {
+    say("");
+    await saveNow();
+    if (unsaved()) return say("Not saved.");
+    // "Try now" has gone, with the notice it was in. The focus lands on the line that now says "Saved".
+    if (fromNotice) saveLine.current?.focus();
+    else say("Saved.");
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      void saveNow();
+      void saveAndSay(false);
     }
   }
 
-  async function copyText() {
-    await navigator.clipboard.writeText(fields.body);
-    setCopied(true);
-  }
-
   function discard() {
-    leaving.current = true;
+    // Stopping also withdraws the browser's "leave without saving?", which this reload would otherwise raise.
     stop();
     window.location.reload();
   }
 
-  async function restore(revisionId: RevisionId): Promise<string | null> {
+  async function restore(revisionId: RevisionId, label: string): Promise<string | null> {
     // A restore names the version it replaces, so what was typed has to be stored first.
     await saveNow();
-    if (unsaved()) return "This note has text that is not saved, so nothing was restored. Get it saved first.";
+    if (unsaved()) {
+      return "This note has text that is not saved, so nothing was restored. Wait until the top of the page says Saved, then restore again.";
+    }
     const outcome = await restoreRevisionAction({ id: note.id, revisionId, baseVersion: version() }).catch(
       (): RestoreOutcome => ({ status: "failed" }),
     );
     if (outcome.status !== "restored") return NOT_RESTORED[outcome.status];
     // The editor holds the old text and its undo history. Loading the page again is the sure way to replace both.
+    leaveRestored(note.id, label);
     discard();
     return null;
   }
 
+  /*
+    The question is the page's own and not the browser's "OK / Cancel". Tab
+    leaves the editor, and the next stop is the delete button, so someone who
+    meant to indent a line and kept typing can open this by accident. The
+    browser's question would take their next Enter as "OK". Here the first
+    button, the one that has the focus, keeps the draft.
+  */
+  function askToDelete() {
+    const question = deleteQuestion.current;
+    if (deleting || !hydrated || !question) return;
+    question.returnValue = "";
+    question.showModal();
+  }
+
   async function remove() {
-    if (deleting || !window.confirm(DELETE_QUESTION)) return;
+    if (deleting) return;
     setDeleting(true);
     setDeleteProblem(null);
-    const outcome = await deleteNoteAction({ id: note.id }).catch((): DeleteOutcome => ({ status: "failed" }));
+    const outcome = await deleteNoteAction({ id: note.id, baseVersion: version() }).catch(
+      (): DeleteOutcome => ({ status: "failed" }),
+    );
     // A note that is already gone is what was asked for.
     if (outcome.status === "deleted" || outcome.status === "not-found") {
       stop();
@@ -190,8 +278,12 @@ export function NoteEditor({ note, projects, preview }: Props) {
   }
 
   const show = (what: "write" | "preview" | "history") => {
-    setHalf(what === "write" ? "write" : "side");
-    if (what !== "write") setSide(what);
+    // Drawn at once, so that the focus can go to the history. On a wide screen it is a whole form of Tabs away.
+    flushSync(() => {
+      setHalf(what === "write" ? "write" : "side");
+      if (what !== "write") setSide(what);
+    });
+    if (what === "history") historyPanel.current?.focus();
   };
 
   if (deleted) {
@@ -216,7 +308,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
 
   return (
     <div className="flex flex-col gap-6" onKeyDown={onKeyDown}>
-      <div className="editor-bar">
+      <div ref={bar} className="editor-bar">
         <StateChip state={stored.state} />
         {/* Two sets of the same buttons, one shown at a time: on a narrow screen "Write" is a choice too. */}
         <div role="group" aria-label="Show" className="flex flex-wrap gap-1 lg:hidden">
@@ -239,10 +331,25 @@ export function NoteEditor({ note, projects, preview }: Props) {
             </button>
           ))}
         </div>
-        <SaveStatus state={state} />
+        <SaveStatus ref={saveLine} state={state} trouble={trouble} onTrouble={() => troubleNotice.current?.focus()} />
       </div>
 
-      <SaveProblem state={state} onRetry={() => void saveNow()} onCopy={() => void copyText()} onDiscard={discard} copied={copied} />
+      <div className="flex flex-col">
+        {/* Spoken and never shown: the answer owed to someone who asked for a save, or was told of a problem now over. */}
+        <p role="status" className="sr-only">
+          {said}
+        </p>
+        <p role="status" className={done === "" ? undefined : "notice notice-done mb-6"}>
+          {done}
+        </p>
+        <SaveProblem
+          ref={troubleNotice}
+          trouble={trouble}
+          text={fields.body}
+          onRetry={() => void saveAndSay(true)}
+          onDiscard={discard}
+        />
+      </div>
 
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2 lg:items-start">
         <div className={`flex min-w-0 flex-col gap-6 ${half === "write" ? "" : "max-lg:hidden"}`}>
@@ -319,9 +426,11 @@ export function NoteEditor({ note, projects, preview }: Props) {
             <Suspense fallback={standIn}>
               {hydrated ? (
                 <MarkdownEditor
-                  initialText={note.body}
+                  initialText={fields.body}
                   labelledBy={`${id}-body-label`}
-                  onChange={(body) => changeRef.current({ body })}
+                  invalid={tooLong}
+                  problemId={`${id}-body-problem`}
+                  onChange={changeBody}
                 />
               ) : (
                 standIn
@@ -342,7 +451,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
                 className="btn btn-small btn-danger"
                 aria-disabled={deleting || !hydrated}
                 aria-describedby={`${id}-delete-hint`}
-                onClick={() => void remove()}
+                onClick={askToDelete}
               >
                 {deleting ? "Deleting…" : "Delete this draft"}
               </button>
@@ -355,6 +464,29 @@ export function NoteEditor({ note, projects, preview }: Props) {
                   {deleteProblem}
                 </p>
               )}
+              <dialog
+                ref={deleteQuestion}
+                className="dialog"
+                aria-labelledby={`${id}-delete-question`}
+                onClose={(event) => {
+                  if (event.currentTarget.returnValue === "delete") void remove();
+                }}
+              >
+                <form method="dialog" className="flex flex-col gap-6">
+                  <p id={`${id}-delete-question`} className="text-[19px] leading-[1.4] font-bold">
+                    Delete this draft and its history? This cannot be undone.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    {/* First, so it is the one that has the focus when the question opens. */}
+                    <button value="keep" className="btn btn-small">
+                      Keep the draft
+                    </button>
+                    <button value="delete" className="btn btn-small btn-danger">
+                      Delete it
+                    </button>
+                  </div>
+                </form>
+              </dialog>
             </div>
           )}
         </div>
@@ -363,7 +495,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
           <div hidden={side !== "preview"}>
             <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
           </div>
-          {side === "history" && <History noteId={note.id} restore={restore} />}
+          {side === "history" && <History ref={historyPanel} noteId={note.id} restore={restore} />}
         </div>
       </div>
     </div>

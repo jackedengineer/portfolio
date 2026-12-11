@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { BODY_LIMIT, draftInput } from "./input";
+import { draftInput } from "./input";
+import { BODY_LIMIT } from "./limits";
 
 const id = "3f0c1a52-8f0e-4b7a-9d0c-2a5b7e1c9f10";
 const good = {

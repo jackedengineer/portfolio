@@ -10,17 +10,22 @@ type Failure = { message?: string; status: number; code?: string };
 
 const SAID = {
   noPasskey: "No passkey was used. The prompt was closed or it timed out. Try again.",
-  notAccepted: "That passkey was not accepted. Try again with the passkey you enrolled.",
+  notAccepted: "That passkey was not accepted. Try again with the passkey you set up.",
   tooMany: "Too many attempts. Wait 15 minutes, then try again.",
   server: "The site could not finish that. Try again in a moment.",
   unreachable: "The site could not be reached. Check the connection and try again.",
 };
 
-/** One plain sentence for each way an attempt can fail. A refusal keeps the server's own words. */
+/**
+ * One plain sentence for each way an attempt can fail. A refusal of the setup
+ * token (403) keeps the server's words, which this site wrote. A refused
+ * passkey (401) does not: those words are the sign-in library's.
+ */
 function describe(error: Failure): string {
   if (error.status === 429) return SAID.tooMany;
   if (error.status >= 500) return SAID.server;
-  if ((error.status === 401 || error.status === 403) && error.message) return error.message;
+  if (error.status === 403 && error.message) return error.message;
+  if (error.status === 401) return SAID.notAccepted;
   // The browser's own prompt was dismissed or timed out, or the device refused.
   if (error.code !== undefined && error.code !== "UNKNOWN_ERROR") return SAID.noPasskey;
   return SAID.notAccepted;
@@ -130,7 +135,7 @@ export function SetupForm() {
           required
         />
         <p id="setup-token-help" className="text-[15px] text-dim">
-          The value of STUDIO_SETUP_TOKEN in the site&apos;s environment.
+          The long secret chosen when the site was installed (its setting named STUDIO_SETUP_TOKEN). Paste it here.
         </p>
       </div>
       <button type="submit" className="btn" aria-disabled={waiting}>
