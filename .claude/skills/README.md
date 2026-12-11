@@ -7,7 +7,7 @@ All three sources are MIT licensed; each licence file sits beside this one.
 | --- | --- | --- | --- |
 | [emilkowalski/skills](https://github.com/emilkowalski/skills) | 20, design and motion | `skills/` | (installed earlier) |
 | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | 26, engineering workflow | `skills/` | e997ac5 |
-| [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | 59, rigor and principles | `harness/pstack/claude-code/skills/` (the Claude Code copy) | 41e4009 |
+| [cursor/plugins, pstack](https://github.com/cursor/plugins/tree/main/pstack) | 60, rigor and principles | `harness/pstack/claude-code/skills/` (the Claude Code copy) | 8b41f68, version 0.15.51 |
 
 Also copied, because the skills call on them:
 
