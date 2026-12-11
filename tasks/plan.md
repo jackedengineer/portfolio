@@ -59,7 +59,7 @@ Every other library pattern is checked against its documentation in the task tha
 ### Module 1: `content-store` (branch `feature/content-store`)
 
 - [x] Task 1: Database client, environment check and test database
-- [ ] Task 2: Notes schema and first migration
+- [x] Task 2: Notes schema and first migration
 - [ ] Task 3: Create, publish and read notes in the repository
 
 #### Checkpoint 1a

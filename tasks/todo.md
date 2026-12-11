@@ -35,13 +35,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Define the `note`, `revision` and `redirect` tables, generate the first migration, and add the database commands. Record the working copy and revision model.
 
 **Acceptance criteria:**
-- [ ] `pnpm db:migrate` creates the three tables on an empty Postgres, and running it again changes nothing
-- [ ] The database refuses a note that points at a published revision but has no entry number
-- [ ] Two notes cannot share an address or an entry number
+- [x] `pnpm db:migrate` creates the three tables on an empty Postgres, and running it again changes nothing
+- [x] The database refuses a note that points at a published revision but has no entry number
+- [x] Two notes cannot share an address or an entry number
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/db/schema.test.ts`
-- [ ] Manual check: `pnpm db:migrate` twice against a local Postgres 16
+- [x] Tests pass: `pnpm vitest run src/db/schema.test.ts`
+- [x] Manual check: `pnpm db:migrate` twice against a local Postgres 16
 
 **Dependencies:** Task 1
 
