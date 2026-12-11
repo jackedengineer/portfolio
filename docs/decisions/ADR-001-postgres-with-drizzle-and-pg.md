@@ -25,4 +25,5 @@ Every data function takes a `Database` handle as its first argument. The app pas
 
 - `pnpm dev` and `pnpm build` need a reachable `DATABASE_URL`.
 - PGlite and Postgres can disagree at the edges, so the browser tests and CI run on Postgres 16.
+- PGlite has one connection, so it cannot race two writers. The locks that guard entry numbers and addresses are tested on Postgres 16 in `e2e/numbering.spec.ts`.
 - Behaviour on Neon itself (TLS, pooling, cold starts) is unverified until the first deploy.

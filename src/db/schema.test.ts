@@ -1,21 +1,15 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import { violatedConstraint } from "./errors";
 import { notes, redirects, revisions } from "./schema";
 import { createTestDatabase, emptyTables } from "./testing";
-
-/** The name of the constraint a failed statement broke, or undefined if it broke none. */
-function constraintOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  if ("constraint" in error && typeof error.constraint === "string") return error.constraint;
-  return "cause" in error ? constraintOf(error.cause) : undefined;
-}
 
 async function brokenConstraint(statement: PromiseLike<unknown>): Promise<string | undefined> {
   try {
     await statement;
   } catch (error) {
-    return constraintOf(error) ?? `no constraint: ${String(error)}`;
+    return violatedConstraint(error) ?? `no constraint: ${String(error)}`;
   }
   return undefined;
 }
@@ -42,6 +36,32 @@ describe("the notes tables", async () => {
     expect(await brokenConstraint(publish({}))).toBe("note_published_is_numbered_and_dated");
     expect(await brokenConstraint(publish({ no: 1 }))).toBe("note_published_is_numbered_and_dated");
     expect(await brokenConstraint(publish({ no: 1, firstPublishedAt: new Date() }))).toBeUndefined();
+  });
+
+  it("refuses a note that points at another note's revision", async () => {
+    const [mine] = await db.insert(notes).values({ slug: "mine" }).returning();
+    const [theirs] = await db.insert(notes).values({ slug: "theirs" }).returning();
+    const [theirRevision] = await db.insert(revisions).values(revisionOf(theirs.id)).returning();
+
+    const publish = db
+      .update(notes)
+      .set({ publishedRevisionId: theirRevision.id, no: 1, firstPublishedAt: new Date() })
+      .where(eq(notes.id, mine.id));
+    expect(await brokenConstraint(publish)).toBe("note_publishes_own_revision");
+  });
+
+  it("refuses a revision with a reason it does not know", async () => {
+    const [note] = await db.insert(notes).values({ slug: "a-note" }).returning();
+    const odd = { ...revisionOf(note.id), reason: "whim" };
+    // @ts-expect-error the type forbids it too; this checks the database agrees
+    expect(await brokenConstraint(db.insert(revisions).values(odd))).toBe("revision_reason_is_known");
+  });
+
+  it("refuses a redirect from an address that is not hyphenated words", async () => {
+    const [note] = await db.insert(notes).values({ slug: "a-note" }).returning();
+    expect(await brokenConstraint(db.insert(redirects).values({ fromSlug: "Old Address", noteId: note.id }))).toBe(
+      "redirect_slug_is_hyphenated_words",
+    );
   });
 
   it("refuses two notes with the same address", async () => {

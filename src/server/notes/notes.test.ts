@@ -62,6 +62,24 @@ describe("the notes repository", async () => {
       expect(await publishNote(db, { id: note.id, baseVersion: 1 })).toEqual({ ok: true, no: 1 });
     });
 
+    it("keeps the first-published date and moves the updated date when published again", async () => {
+      const note = await writtenNote("Twice");
+      const first = new Date("2026-12-01T10:00:00Z");
+      const second = new Date("2026-12-05T10:00:00Z");
+      await publishNote(db, { id: note.id, baseVersion: 1, now: first });
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ publishedAt: first, updatedAt: first });
+
+      await publishNote(db, { id: note.id, baseVersion: 1, now: second });
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ publishedAt: first, updatedAt: second });
+    });
+
+    it("publishes the topic and the project with the text", async () => {
+      const note = await writtenNote("Tagged");
+      await db.update(notes).set({ topic: "Data model", project: "Merge" }).where(eq(notes.id, note.id));
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ topic: "Data model", project: "Merge" });
+    });
+
     it("refuses, and publishes nothing, when the note changed since the caller read it", async () => {
       const note = await writtenNote("Moved on");
       await db.update(notes).set({ version: 4 }).where(eq(notes.id, note.id));
@@ -131,6 +149,19 @@ describe("the notes repository", async () => {
 
       expect(await getPublishedBySlug(db, draft.slug)).toBeUndefined();
       expect((await listPublished(db)).map((n) => n.title)).toEqual(["Live"]);
+    });
+
+    it("serve nothing when a note points at one of its own unpublished revisions", async () => {
+      const note = await writtenNote("Wrong pointer");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      const [autosave] = await db
+        .insert(revisions)
+        .values({ noteId: note.id, reason: "autosave", noteVersion: 2, title: "Half done", summary: "No.", body: "No." })
+        .returning();
+      await db.update(notes).set({ publishedRevisionId: autosave.id }).where(eq(notes.id, note.id));
+
+      expect(await getPublishedBySlug(db, note.slug)).toBeUndefined();
+      expect(await listPublished(db)).toEqual([]);
     });
 
     it("find nothing at a draft's address or an unknown one", async () => {

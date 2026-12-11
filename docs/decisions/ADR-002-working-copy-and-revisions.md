@@ -12,7 +12,7 @@ A published note must be editable without readers seeing half-finished text, and
 
 The `note` row is the working copy. A `revision` row is a frozen copy of the text, written on publish, before a restore, and at most once every ten minutes of editing.
 
-A note is public exactly when `published_revision_id` is set, and readers are served that revision's text. There is no status column. A check constraint requires a published note to have an entry number and a first-published date.
+A note is public exactly when `published_revision_id` is set, and readers are served that revision's text. There is no status column. A check constraint requires a published note to have an entry number and a first-published date. The pointer is a two-column foreign key on the revision's id and note id, so a note can only publish one of its own revisions. The public reads also require the revision to have been written by a publish.
 
 The entry number is given at first publish and never taken away, so unpublishing and republishing keeps "No. 005".
 
@@ -28,4 +28,5 @@ Each save carries the note's `version`. The database updates the row only if the
 
 - Public reads join `note` to `revision`. With tens of notes and a cache in front, the cost is nothing.
 - "Has unpublished changes" is derived: the note's version differs from its published revision's `note_version`.
+- A revision's reason is text with a check constraint, not a Postgres enum, because an enum cannot lose a value once it has one.
 - The note and the revision point at each other. A note is created first and published later, so the cycle never has to be inserted in one statement.

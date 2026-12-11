@@ -1,4 +1,4 @@
-import { desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, like, or, sql } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
 import type { NoteId } from "@/db/ids";
@@ -34,12 +34,16 @@ export async function createNote(
   input: { title?: string },
 ): Promise<{ id: NoteId; slug: string; version: number }> {
   const title = input.title?.trim() ?? "";
-  const slug = await freeSlug(db, slugify(title) || "untitled");
-  const [note] = await db
-    .insert(notes)
-    .values({ slug, title })
-    .returning({ id: notes.id, slug: notes.slug, version: notes.version });
-  return note;
+  const base = slugify(title) || "untitled";
+  return db.transaction(async (tx) => {
+    // Picking a free address reads then writes, so two notes started at once must take turns.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.slug'))`);
+    const [note] = await tx
+      .insert(notes)
+      .values({ slug: await freeSlug(tx, base), title })
+      .returning({ id: notes.id, slug: notes.slug, version: notes.version });
+    return note;
+  });
 }
 
 /**
@@ -61,6 +65,8 @@ export async function publishNote(
     }
     const missing = PUBLISHABLE.filter((field) => note[field].trim() === "");
     if (missing.length > 0) return { ok: false, reason: "incomplete", missing };
+    // One clock for the whole publish, so a first publish is not "modified" before it was "published".
+    const now = input.now ?? new Date();
 
     const [revision] = await tx
       .insert(revisions)
@@ -73,6 +79,7 @@ export async function publishNote(
         topic: note.topic,
         project: note.project,
         body: note.body,
+        createdAt: now,
       })
       .returning({ id: revisions.id });
 
@@ -87,14 +94,19 @@ export async function publishNote(
       .set({
         publishedRevisionId: revision.id,
         no,
-        firstPublishedAt: note.firstPublishedAt ?? input.now ?? new Date(),
+        firstPublishedAt: note.firstPublishedAt ?? now,
       })
       .where(eq(notes.id, note.id));
     return { ok: true, no };
   });
 }
 
-/** Published notes joined to the revision readers are served. A draft has no such revision, so it never appears. */
+/**
+ * Published notes joined to the revision readers are served. A draft has no
+ * such revision, so it never appears. The join also insists that the revision
+ * belongs to the note and was written by a publish, so a pointer set wrongly
+ * by later code cannot put unpublished text in front of a reader.
+ */
 function publishedRows(db: Database) {
   return db
     .select({
@@ -110,7 +122,10 @@ function publishedRows(db: Database) {
       updatedAt: revisions.createdAt,
     })
     .from(notes)
-    .innerJoin(revisions, eq(notes.publishedRevisionId, revisions.id));
+    .innerJoin(
+      revisions,
+      and(eq(notes.publishedRevisionId, revisions.id), eq(revisions.noteId, notes.id), eq(revisions.reason, "publish")),
+    );
 }
 
 type PublishedRow = Awaited<ReturnType<typeof publishedRows>>[number];

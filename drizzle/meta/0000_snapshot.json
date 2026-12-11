@@ -1,5 +1,5 @@
 {
-  "id": "bdfd1d6b-9382-4560-9e59-0522671d25ac",
+  "id": "e02b2319-68ab-4b43-b35b-4fed9ce5060f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -103,15 +103,17 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "note_published_revision_id_revision_id_fk": {
-          "name": "note_published_revision_id_revision_id_fk",
+        "note_publishes_own_revision": {
+          "name": "note_publishes_own_revision",
           "tableFrom": "note",
           "tableTo": "revision",
           "columnsFrom": [
-            "published_revision_id"
+            "published_revision_id",
+            "id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "note_id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
@@ -194,7 +196,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "redirect_slug_is_hyphenated_words": {
+          "name": "redirect_slug_is_hyphenated_words",
+          "value": "\"redirect\".\"from_slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.revision": {
@@ -216,8 +223,7 @@
         },
         "reason": {
           "name": "reason",
-          "type": "revision_reason",
-          "typeSchema": "public",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -304,23 +310,27 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "revision_id_note_unique": {
+          "name": "revision_id_note_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "note_id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "revision_reason_is_known": {
+          "name": "revision_reason_is_known",
+          "value": "\"revision\".\"reason\" in ('publish', 'autosave', 'restore')"
+        }
+      },
       "isRLSEnabled": false
     }
   },
-  "enums": {
-    "public.revision_reason": {
-      "name": "revision_reason",
-      "schema": "public",
-      "values": [
-        "publish",
-        "autosave",
-        "restore"
-      ]
-    }
-  },
+  "enums": {},
   "schemas": {},
   "sequences": {},
   "roles": {},
