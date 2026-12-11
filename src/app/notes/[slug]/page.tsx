@@ -48,6 +48,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function NotePage({ params }: Props) {
   const { slug } = await params;
+  // The cheap lookup comes first, so an address that was never published stops here.
+  if (!(await publishedNote(slug))) notFound();
   const rendered = await renderedNote(slug);
   if (!rendered) notFound();
   const { note, content, toc } = rendered;
