@@ -10,7 +10,10 @@ export const SIGN_IN_PATH = "/studio/sign-in";
 
 /** The signed-in owner of the current request, or null. */
 export async function currentOwner(): Promise<Owner | null> {
-  return ownerFromHeaders(getAuth(), await headers());
+  // The request is read first on purpose. While a page is being prebuilt there is no request, so the
+  // render stops here and never reaches the sign-in service, which needs a secret the build does not have.
+  const requestHeaders = await headers();
+  return ownerFromHeaders(getAuth(), requestHeaders);
 }
 
 /**
