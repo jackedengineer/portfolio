@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
-import { logEvent } from "@/server/log";
-import { createNote } from "@/server/notes/notes";
+import { errorCode, logEvent } from "@/server/log";
+import { draftInput } from "@/server/notes/input";
+import { createNote, saveDraft } from "@/server/notes/notes";
+import type { SaveOutcome } from "@/server/notes/types";
 
 /*
   Every action here checks the session itself, first. The framework runs an
@@ -21,4 +23,31 @@ export async function createNoteAction(): Promise<void> {
   const note = await createNote(getDb(), {});
   logEvent("note.created", { note: note.id });
   redirect(`/studio/notes/${note.id}`);
+}
+
+/** Save the editor's text. Autosave calls this, so it answers and never redirects. */
+export async function saveDraftAction(input: unknown): Promise<SaveOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = draftInput.safeParse(input);
+  if (!parsed.success) {
+    // Only the names of the fields at fault are logged. A message could quote the value it objects to.
+    const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))].join(",");
+    logEvent("note.save", { outcome: "invalid", fields });
+    return { status: "invalid" };
+  }
+
+  const { id } = parsed.data;
+  try {
+    const result = await saveDraft(getDb(), parsed.data);
+    if (!result.ok) {
+      logEvent("note.save", { note: id, outcome: result.reason });
+      return { status: result.reason };
+    }
+    logEvent("note.save", { note: id, outcome: "saved", version: result.version });
+    return { status: "saved", version: result.version, savedAt: result.savedAt, slug: result.slug };
+  } catch (error) {
+    logEvent("note.save", { note: id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
 }

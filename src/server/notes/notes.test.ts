@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { NoteId } from "@/db/ids";
-import { notes, revisions } from "@/db/schema";
+import { notes, redirects, revisions } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
-import { createNote, getNote, getPublishedBySlug, listNotes, listPublished, publishNote } from "./notes";
+import { createNote, getNote, getPublishedBySlug, listNotes, listPublished, publishNote, saveDraft } from "./notes";
+import type { DraftFields } from "./types";
 
 describe("the notes repository", async () => {
   const { db, close } = await createTestDatabase();
@@ -102,6 +103,143 @@ describe("the notes repository", async () => {
 
     it("refuses an id that does not exist", async () => {
       expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("saveDraft", () => {
+    const fields = (changes: Partial<DraftFields> = {}): DraftFields => ({
+      title: "A title",
+      summary: "A summary.",
+      topic: null,
+      project: null,
+      body: "Some text.",
+      ...changes,
+    });
+
+    it("stores the fields and raises the version by one", async () => {
+      const note = await createNote(db, {});
+      const now = new Date("2026-03-01T10:00:00Z");
+
+      const result = await saveDraft(db, {
+        id: note.id,
+        baseVersion: 1,
+        fields: fields({ topic: "Systems", project: "merge" }),
+        now,
+      });
+
+      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title" });
+      expect(await getNote(db, note.id)).toMatchObject({
+        title: "A title",
+        summary: "A summary.",
+        topic: "Systems",
+        project: "merge",
+        body: "Some text.",
+        version: 2,
+        updatedAt: now,
+      });
+    });
+
+    it("refuses a save made from an older version and leaves the stored text alone", async () => {
+      const note = await createNote(db, {});
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in the other tab." }) });
+
+      const stale = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in this tab." }) });
+
+      expect(stale).toEqual({ ok: false, reason: "conflict", currentVersion: 2 });
+      expect(await getNote(db, note.id)).toMatchObject({ body: "Written in the other tab.", version: 2 });
+    });
+
+    it("lets only one of two saves made at once from the same version through", async () => {
+      const note = await createNote(db, {});
+
+      const results = await Promise.all(
+        ["one", "two"].map((body) => saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body }) })),
+      );
+
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect((await getNote(db, note.id))?.version).toBe(2);
+    });
+
+    it("refuses an id that does not exist", async () => {
+      expect(await saveDraft(db, { id: missingId, baseVersion: 1, fields: fields() })).toEqual({
+        ok: false,
+        reason: "not-found",
+      });
+    });
+
+    describe("the address of a note that has never been published", () => {
+      it("follows the title", async () => {
+        const note = await createNote(db, {});
+        expect(note.slug).toBe("untitled");
+
+        const first = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "A like" }) });
+        const second = await saveDraft(db, {
+          id: note.id,
+          baseVersion: 2,
+          fields: fields({ title: "A like is a pull request" }),
+        });
+
+        expect(first).toMatchObject({ slug: "a-like" });
+        expect(second).toMatchObject({ slug: "a-like-is-a-pull-request" });
+      });
+
+      it("goes back to untitled when the title is emptied", async () => {
+        const note = await createNote(db, { title: "Something" });
+        expect(await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "  " }) })).toMatchObject({
+          slug: "untitled",
+        });
+      });
+
+      it("steps around an address another note has", async () => {
+        await createNote(db, { title: "Same title" });
+        const note = await createNote(db, {});
+
+        expect(
+          await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "Same title" }) }),
+        ).toMatchObject({ slug: "same-title-2" });
+      });
+
+      it("keeps its numbered address when saved again with the same title", async () => {
+        await createNote(db, { title: "Same title" });
+        const note = await createNote(db, { title: "Same title" });
+        await createNote(db, { title: "Same title" });
+
+        const saved = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "Same title" }) });
+
+        expect(saved).toMatchObject({ slug: "same-title-2" });
+      });
+
+      it("steps around an address that redirects to another note", async () => {
+        const moved = await createNote(db, { title: "New name" });
+        await db.insert(redirects).values({ fromSlug: "old-name", noteId: moved.id });
+        const note = await createNote(db, {});
+
+        expect(
+          await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "Old name" }) }),
+        ).toMatchObject({ slug: "old-name-2" });
+      });
+    });
+
+    it("leaves the address alone once the note has an entry number, public or not", async () => {
+      const note = await writtenNote("First name");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      const whilePublic = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "Second name" }) });
+      await db.update(notes).set({ publishedRevisionId: null }).where(eq(notes.id, note.id));
+      const afterUnpublishing = await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ title: "Third name" }) });
+
+      expect(whilePublic).toMatchObject({ ok: true, slug: "first-name" });
+      expect(afterUnpublishing).toMatchObject({ ok: true, slug: "first-name" });
+    });
+
+    it("marks a published note as having changes readers have not seen", async () => {
+      const note = await writtenNote("Public");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Edited after publishing." }) });
+
+      expect((await getNote(db, note.id))?.state).toBe("changed");
+      expect((await getPublishedBySlug(db, "public"))?.body).toBe("Body of Public.");
     });
   });
 

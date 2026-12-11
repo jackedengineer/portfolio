@@ -427,19 +427,22 @@ What the build showed: an action posted to `/` or `/studio/sign-in` is passed on
 
 From the module 1 review: Drizzle's error message for a failed query includes its parameters, which here means note text. Log the Postgres error code and the operation name, never the message.
 
+Decided while building: until a note is first published, its address follows its title on every save. Once it has an entry number the address stays put. Choosing an address by hand belongs to task 28, which will need a flag on the note so a chosen address stops following the title.
+
 **Acceptance criteria:**
-- [ ] A save with the current version stores the fields and raises the version by one
-- [ ] A save with an old version is refused and the stored text is unchanged
-- [ ] Oversized or malformed input is refused, and the log line holds the note id and outcome but no note text
+- [x] A save with the current version stores the fields and raises the version by one
+- [x] A save with an old version is refused and the stored text is unchanged
+- [x] Oversized or malformed input is refused, and the log line holds the note id and outcome but no note text
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes src/app/studio`
+- [x] Tests pass: `pnpm vitest run src/server/notes src/app/studio`
 
 **Dependencies:** Task 18
 
 **Files likely touched:**
 - `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/server/notes/input.ts`
+- `src/server/notes/input.ts`, `src/server/notes/input.test.ts`, `src/server/notes/types.ts`
+- `src/app/studio/actions.test.ts`
 - `src/app/studio/actions.ts`, `src/server/log.ts`
 
 **Estimated scope:** Medium
@@ -658,6 +661,8 @@ From the module 1 review: the browser test must visit a draft's address before p
 ## Task 28: Change a published note's address
 
 **Description:** Add the action that changes a note's address and writes a redirect, and make the public note route follow redirects.
+
+From task 19: a never-published note's address follows its title on every save. This task lets the owner choose an address, so it adds a flag on the note that stops a chosen address from following the title. For a note with no entry number, the change writes no redirect.
 
 **Acceptance criteria:**
 - [ ] The old address answers with a permanent redirect to the new one

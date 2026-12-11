@@ -1,25 +1,40 @@
-import { and, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, like, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
 import type { NoteId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 
 import { slugify } from "./slug";
-import type { EditableNote, NoteState, NoteSummary, PublishableField, PublishedNote, PublishResult } from "./types";
+import type {
+  DraftFields,
+  EditableNote,
+  NoteState,
+  NoteSummary,
+  PublishableField,
+  PublishedNote,
+  PublishResult,
+  SaveResult,
+} from "./types";
 
 const WORDS_PER_MINUTE = 220;
 const PUBLISHABLE: PublishableField[] = ["title", "summary", "body"];
 
-/** The first of base, base-2, base-3… that no note uses and no redirect points from. */
-async function freeSlug(db: Database, base: string): Promise<string> {
-  const numbered = `${base}-%`;
+/**
+ * The first of base, base-2, base-3… that no note uses and no redirect points
+ * from. A note asking on its own behalf does not count as using its address.
+ */
+async function freeSlug(db: Database, base: string, asking?: NoteId): Promise<string> {
+  const matches = or(eq(notes.slug, base), like(notes.slug, `${base}-%`));
   const taken = new Set(
     [
-      ...(await db.select({ slug: notes.slug }).from(notes).where(or(eq(notes.slug, base), like(notes.slug, numbered)))),
+      ...(await db
+        .select({ slug: notes.slug })
+        .from(notes)
+        .where(asking ? and(matches, ne(notes.id, asking)) : matches)),
       ...(await db
         .select({ slug: redirects.fromSlug })
         .from(redirects)
-        .where(or(eq(redirects.fromSlug, base), like(redirects.fromSlug, numbered)))),
+        .where(or(eq(redirects.fromSlug, base), like(redirects.fromSlug, `${base}-%`)))),
     ].map((row) => row.slug),
   );
   if (!taken.has(base)) return base;
@@ -43,6 +58,43 @@ export async function createNote(
       .values({ slug: await freeSlug(tx, base), title })
       .returning({ id: notes.id, slug: notes.slug, version: notes.version });
     return note;
+  });
+}
+
+/**
+ * Store the editor's text, unless the note has moved on since the editor read
+ * it. Until a note is first published its address follows its title. After
+ * that the address is public, and only changing it on purpose moves it.
+ */
+export async function saveDraft(
+  db: Database,
+  input: { id: NoteId; baseVersion: number; fields: DraftFields; now?: Date },
+): Promise<SaveResult> {
+  return db.transaction(async (tx): Promise<SaveResult> => {
+    // Locked, so of two saves made from the same version the second waits and then sees the first.
+    const [note] = await tx
+      .select({ version: notes.version, slug: notes.slug, no: notes.no })
+      .from(notes)
+      .where(eq(notes.id, input.id))
+      .for("update");
+    if (!note) return { ok: false, reason: "not-found" };
+    if (note.version !== input.baseVersion) {
+      return { ok: false, reason: "conflict", currentVersion: note.version };
+    }
+
+    let slug = note.slug;
+    const base = slugify(input.fields.title) || "untitled";
+    if (note.no === null && slug !== base) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.slug'))`);
+      slug = await freeSlug(tx, base, input.id);
+    }
+
+    const [saved] = await tx
+      .update(notes)
+      .set({ ...input.fields, slug, version: note.version + 1, updatedAt: input.now ?? new Date() })
+      .where(eq(notes.id, input.id))
+      .returning({ version: notes.version, savedAt: notes.updatedAt });
+    return { ok: true, ...saved, slug };
   });
 }
 

@@ -106,7 +106,7 @@ Every other library pattern is checked against its documentation in the task tha
 ### Module 3: `studio-editor` (branch `feature/studio-editor`)
 
 - [x] Task 18: Note list and new note
-- [ ] Task 19: Save a draft with a version check
+- [x] Task 19: Save a draft with a version check
 - [ ] Task 20: Editor page with autosave
 
 #### Checkpoint 3a

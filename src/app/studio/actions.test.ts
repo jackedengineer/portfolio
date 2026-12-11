@@ -4,6 +4,7 @@ import type { Database } from "@/db/database";
 import { notes } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
+import { createNote, getNote } from "@/server/notes/notes";
 
 const { Redirected, session, database } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
@@ -43,9 +44,14 @@ describe("the studio's actions", async () => {
     database.asked = 0;
     session.owner = null;
     vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   const noteCount = async () => (await db.select({ id: notes.id }).from(notes)).length;
+  const logged = () => vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(String(line)));
+  /** Everything written to the console, as one string, to search for text that must not be there. */
+  const consoleText = () =>
+    JSON.stringify([...vi.mocked(console.info).mock.calls, ...vi.mocked(console.error).mock.calls]);
 
   /*
     Runs against every export, so an action added later is covered without
@@ -83,8 +89,85 @@ describe("the studio's actions", async () => {
       await actions.createNoteAction().catch(() => {});
 
       const [note] = await db.select({ id: notes.id }).from(notes);
-      const lines = vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(String(line)));
-      expect(lines).toEqual([expect.objectContaining({ event: "note.created", note: note.id })]);
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.created", note: note.id })]);
+    });
+  });
+
+  describe("saveDraftAction", () => {
+    const SECRET = "TEXT-THAT-MUST-NOT-BE-LOGGED";
+    const fields = { title: "A title", summary: "A summary.", topic: null, project: null, body: `Body. ${SECRET}` };
+
+    async function draft() {
+      const note = await createNote(db, {});
+      session.owner = { id: "owner" };
+      return note;
+    }
+
+    it("saves for the owner and says which version the text is now", async () => {
+      const note = await draft();
+
+      const outcome = await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields });
+
+      expect(outcome).toEqual({ status: "saved", version: 2, savedAt: expect.any(Date), slug: "a-title" });
+      expect(await getNote(db, note.id)).toMatchObject({ body: fields.body, version: 2 });
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.save", note: note.id, outcome: "saved" })]);
+      expect(consoleText()).not.toContain(SECRET);
+    });
+
+    it("refuses a save from a stale tab and overwrites nothing", async () => {
+      const note = await draft();
+      await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields: { ...fields, body: "From the other tab." } });
+
+      const outcome = await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields });
+
+      expect(outcome).toEqual({ status: "conflict" });
+      expect((await getNote(db, note.id))?.body).toBe("From the other tab.");
+      expect(logged().at(-1)).toMatchObject({ event: "note.save", note: note.id, outcome: "conflict" });
+    });
+
+    it("says so when the note is gone", async () => {
+      await draft();
+      const gone = "00000000-0000-4000-8000-000000000000";
+      expect(await actions.saveDraftAction({ id: gone, baseVersion: 1, fields })).toEqual({ status: "not-found" });
+    });
+
+    it("refuses input that is too long before it reaches the database, and logs none of it", async () => {
+      const note = await draft();
+      const body = SECRET.repeat(10_000);
+
+      const outcome = await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields: { ...fields, body } });
+
+      expect(outcome).toEqual({ status: "invalid" });
+      expect(database.asked).toBe(0);
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.save", outcome: "invalid", fields: "fields.body" })]);
+      expect(consoleText()).not.toContain(SECRET);
+    });
+
+    it("refuses input of the wrong shape", async () => {
+      await draft();
+      expect(await actions.saveDraftAction("not an object")).toEqual({ status: "invalid" });
+      expect(await actions.saveDraftAction(undefined)).toEqual({ status: "invalid" });
+    });
+
+    it("answers a database failure with a plain refusal, and logs its code but not its message", async () => {
+      const note = await draft();
+      // Drizzle's error for a failed query quotes the query's values, which here are the note's text.
+      const failure = new Error(`Failed query: update "note" set "body" = $1\nparams: ${fields.body}`, {
+        cause: Object.assign(new Error(`value too long: ${fields.body}`), { code: "57014" }),
+      });
+      database.current = {
+        transaction: () => Promise.reject(failure),
+      } as unknown as Database;
+
+      const outcome = await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields }).finally(() => {
+        database.current = db;
+      });
+
+      expect(outcome).toEqual({ status: "failed" });
+      expect(logged()).toEqual([
+        expect.objectContaining({ event: "note.save", note: note.id, outcome: "failed", code: "57014" }),
+      ]);
+      expect(consoleText()).not.toContain(SECRET);
     });
   });
 });

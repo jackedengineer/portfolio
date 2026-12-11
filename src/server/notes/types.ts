@@ -51,6 +51,28 @@ export type EditableNote = {
   updatedAt: Date;
 };
 
+/** The fields a save carries. The address is not one of them: saveDraft decides it. */
+export type DraftFields = {
+  title: string;
+  summary: string;
+  topic: string | null;
+  project: string | null;
+  body: string;
+};
+
+export type SaveResult =
+  | { ok: true; version: number; savedAt: Date; slug: string }
+  | { ok: false; reason: "conflict"; currentVersion: number }
+  | { ok: false; reason: "not-found" };
+
+/**
+ * What a save tells the editor. "signed-out" is an answer and not a redirect,
+ * because a redirect would throw away the text on screen.
+ */
+export type SaveOutcome =
+  | { status: "saved"; version: number; savedAt: Date; slug: string }
+  | { status: "conflict" | "not-found" | "invalid" | "signed-out" | "failed" };
+
 export type PublishableField = "title" | "summary" | "body";
 
 export type PublishResult =
