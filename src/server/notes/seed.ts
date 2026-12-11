@@ -5,13 +5,29 @@ import { eq } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
 import { notes, revisions } from "@/db/schema";
+import { databaseTarget } from "@/db/target";
 
 import { type NoteFile, parseNoteFile } from "./markdown-file";
 
-/** Sample notes are placeholders. They must never be loaded into the live site's database. */
-export function assertSeedAllowed(env: Record<string, string | undefined>): void {
-  if (env.NODE_ENV === "production") {
+/**
+ * Sample notes are placeholders. They must never be loaded into the live
+ * site's database. NODE_ENV alone cannot tell, because a script run from a
+ * laptop has none, so a database on another machine needs an explicit yes.
+ */
+export function assertSeedAllowed(input: {
+  env: Record<string, string | undefined>;
+  url: string;
+  allowRemote?: boolean;
+}): void {
+  if (input.env.NODE_ENV === "production") {
     throw new Error("db:seed loads placeholder notes and refuses to run in production");
+  }
+  const target = databaseTarget(input.url);
+  if (!target.local && !input.allowRemote) {
+    throw new Error(
+      `db:seed would publish four placeholder notes in "${target.name}" on ${target.host}. ` +
+        "If that is a development database, run it again as: pnpm db:seed --remote",
+    );
   }
 }
 

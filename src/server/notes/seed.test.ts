@@ -51,9 +51,24 @@ describe("seeding the sample notes", async () => {
     expect((await listPublished(db)).map((n) => n.no)).toEqual([4, 2, 1]);
   });
 
-  it("refuses to run in production", () => {
-    expect(() => assertSeedAllowed({ NODE_ENV: "production" })).toThrow("refuses to run in production");
-    expect(() => assertSeedAllowed({ NODE_ENV: "development" })).not.toThrow();
-    expect(() => assertSeedAllowed({})).not.toThrow();
+  describe("where it may run", () => {
+    const local = "postgres://u:p@127.0.0.1:5432/portfolio_dev";
+    const remote = "postgres://u:p@ep-cool-1234.aws.neon.tech/site";
+
+    it("runs against a database on this machine", () => {
+      expect(() => assertSeedAllowed({ env: {}, url: local })).not.toThrow();
+      expect(() => assertSeedAllowed({ env: { NODE_ENV: "development" }, url: local })).not.toThrow();
+    });
+
+    it("refuses to run in production, whatever else is said", () => {
+      expect(() => assertSeedAllowed({ env: { NODE_ENV: "production" }, url: local, allowRemote: true })).toThrow(
+        "refuses to run in production",
+      );
+    });
+
+    it("refuses a database on another machine unless that is asked for", () => {
+      expect(() => assertSeedAllowed({ env: {}, url: remote })).toThrow("--remote");
+      expect(() => assertSeedAllowed({ env: {}, url: remote, allowRemote: true })).not.toThrow();
+    });
   });
 });

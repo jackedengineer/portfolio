@@ -31,6 +31,7 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 240_000,
     env: {
+      E2E_DATABASE_URL: databaseUrl,
       DATABASE_URL: databaseUrl,
       NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
       NEXT_TELEMETRY_DISABLED: "1",
