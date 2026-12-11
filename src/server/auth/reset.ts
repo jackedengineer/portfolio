@@ -1,7 +1,7 @@
 import { count } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
-import { passkey, session } from "@/db/schema";
+import { passkey, session, verification } from "@/db/schema";
 
 export type SignInRows = { passkeys: number; sessions: number };
 
@@ -23,6 +23,8 @@ export async function resetSignIn(db: Database): Promise<SignInRows> {
   return db.transaction(async (tx) => {
     const sessions = await tx.delete(session).returning({ id: session.id });
     const passkeys = await tx.delete(passkey).returning({ id: passkey.id });
+    // Half-finished sign-in and enrolment attempts. Nothing in them should outlive a reset.
+    await tx.delete(verification);
     return { passkeys: passkeys.length, sessions: sessions.length };
   });
 }

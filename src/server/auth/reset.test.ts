@@ -1,7 +1,7 @@
 import { makeSignature } from "better-auth/crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import { passkey, session, user } from "@/db/schema";
+import { passkey, session, user, verification } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
 import { createAuth } from "./auth";
@@ -47,6 +47,12 @@ describe("resetting sign-in", async () => {
     await resetSignIn(db);
 
     expect(await ownerFromHeaders(auth, headers)).toBeNull();
+  });
+
+  it("clears half-finished sign-in attempts", async () => {
+    await db.insert(verification).values({ id: "v1", identifier: "challenge", value: "{}", expiresAt: new Date() });
+    await resetSignIn(db);
+    expect(await db.select().from(verification)).toEqual([]);
   });
 
   it("is safe to run when there is nothing to remove", async () => {
