@@ -244,12 +244,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Write the rule that decides whether a passkey may be enrolled, and connect it to the passkey plugin. The tests drive the real Better Auth handler.
 
 **Acceptance criteria:**
-- [ ] A wrong token, a missing token and an unset `STUDIO_SETUP_TOKEN` are each refused
-- [ ] Enrolment is refused once one passkey exists, even with the right token
-- [ ] The token is compared in constant time and appears in no log line or response
+- [x] A wrong token, a missing token and an unset `STUDIO_SETUP_TOKEN` are each refused
+- [x] Enrolment is refused once one passkey exists, even with the right token
+- [x] The token is compared in constant time and appears in no log line or response
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/enrolment.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/enrolment.test.ts`
 
 **Dependencies:** Task 10
 
