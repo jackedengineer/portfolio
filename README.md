@@ -14,7 +14,7 @@ pnpm dev
 pnpm check
 ```
 
-`pnpm check` runs the linter, the type checker and the tests. `pnpm build` makes the production build; every page is prerendered.
+`pnpm build` makes the production build. It reads the database, so it needs `DATABASE_URL` too.
 
 ## Where things are
 
@@ -47,6 +47,18 @@ pnpm db:seed
 ```
 
 `pnpm db:migrate` creates or updates the tables. `pnpm db:seed` loads the four sample notes; it is safe to run twice and refuses to run in production.
+
+## Tests
+
+`pnpm check` runs the linter, the type checker, and the unit and integration tests. The integration tests run the real migrations on a Postgres that lives in memory, so they need no database server.
+
+The browser tests run the production build against a real Postgres:
+
+```bash
+E2E_DATABASE_URL=postgres://user:password@localhost:5432/portfolio_e2e pnpm test:e2e
+```
+
+That command empties the database it is given, so it refuses any database whose name does not contain `e2e` or `test`.
 
 ## What a note can contain
 

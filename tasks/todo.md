@@ -171,12 +171,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add Playwright with a setup step that creates an empty database, migrates, seeds, builds and starts the site. Add the first browser tests for the public pages.
 
 **Acceptance criteria:**
-- [ ] `pnpm test:e2e` passes from an empty database with one command
-- [ ] A test opens the home page, a note and its `.md` copy
-- [ ] A test confirms a draft's address returns "not found"
+- [x] `pnpm test:e2e` passes from an empty database with one command
+- [x] A test opens the home page, a note and its `.md` copy
+- [x] A test confirms a draft's address returns "not found"
 
 **Verification:**
-- [ ] `pnpm test:e2e` against a local Postgres 16
+- [x] `pnpm test:e2e` against a local Postgres 16
 
 **Dependencies:** Task 7
 

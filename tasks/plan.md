@@ -70,7 +70,7 @@ Every other library pattern is checked against its documentation in the task tha
 - [x] Task 5: Home page and notes index read from the database
 - [x] Task 6: Note page and its Markdown copy read from the database
 - [x] Task 7: Feed, sitemap and `llms.txt` read from the database
-- [ ] Task 8: Browser test setup with a real Postgres
+- [x] Task 8: Browser test setup with a real Postgres
 - [ ] Task 9: CI on pull requests
 
 #### Checkpoint 1: module complete
