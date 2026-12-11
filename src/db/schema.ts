@@ -104,3 +104,5 @@ export const redirects = pgTable(
   },
   (table) => [check("redirect_slug_is_hyphenated_words", sql`${table.fromSlug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)],
 );
+
+export * from "./auth-schema";

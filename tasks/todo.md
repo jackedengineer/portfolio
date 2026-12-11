@@ -221,13 +221,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the tables Better Auth and its passkey plugin need, configure Better Auth with the Drizzle adapter, and mount its route. Record the passkey-only decision.
 
 **Acceptance criteria:**
-- [ ] The second migration adds the sign-in, passkey and rate-limit tables
-- [ ] The session endpoint answers "no session" when signed out
-- [ ] The app refuses to start sign-in without `BETTER_AUTH_SECRET`
+- [x] The second migration adds the sign-in, passkey and rate-limit tables
+- [x] The session endpoint answers "no session" when signed out
+- [x] The app refuses to start sign-in without `BETTER_AUTH_SECRET`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth`
-- [ ] Manual check: `pnpm db:migrate` against a local Postgres
+- [x] Tests pass: `pnpm vitest run src/server/auth`
+- [x] Manual check: `pnpm db:migrate` against a local Postgres
 
 **Dependencies:** Task 9
 

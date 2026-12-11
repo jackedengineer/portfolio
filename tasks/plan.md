@@ -82,7 +82,7 @@ Every other library pattern is checked against its documentation in the task tha
 
 ### Module 2: `owner-auth` (branch `feature/owner-auth`)
 
-- [ ] Task 10: Sign-in tables and Better Auth wiring
+- [x] Task 10: Sign-in tables and Better Auth wiring
 - [ ] Task 11: Enrolment rule
 - [ ] Task 12: Session guard for the studio
 
