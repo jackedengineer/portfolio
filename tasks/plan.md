@@ -125,7 +125,7 @@ Every other library pattern is checked against its documentation in the task tha
 - [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
 - [x] Checks, build and browser tests pass
 - [x] Review agents, including the accessibility agent, have reported and required findings are fixed
-- [ ] Pull request 3 is open
+- [x] Pull request 3 is open (number 4 on GitHub)
 
 ### Module 4: `publishing` (branch `feature/publishing`)
 

@@ -639,7 +639,7 @@ Changed after review: the copy holds the text the save replaces, not the text it
 - [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
 - [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
 - [x] Review agents, including the accessibility agent, have reported, and required findings are fixed
-- [ ] Pull request 3 is open
+- [x] Pull request 3 is open (number 4 on GitHub)
 
 What the three reviews changed, beyond the tasks above:
 
