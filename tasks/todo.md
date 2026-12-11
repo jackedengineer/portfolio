@@ -765,7 +765,7 @@ Changed while building:
 - [x] All 19 success criteria hold, or are listed as unverified with the reason
 - [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
 - [x] Review agents have reported, and required findings are fixed
-- [ ] Pull request 4 is open
+- [x] Pull request 4 is open (number 5 on GitHub)
 
 Success criteria that hold with a qualification, or are unverified:
 

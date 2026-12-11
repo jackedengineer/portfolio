@@ -144,7 +144,7 @@ Every other library pattern is checked against its documentation in the task tha
 - [x] All 19 success criteria hold, or are listed as unverified with the reason
 - [x] Checks, build and browser tests pass
 - [x] Review agents have reported and required findings are fixed
-- [ ] Pull request 4 is open
+- [x] Pull request 4 is open (number 5 on GitHub)
 
 ## How the work is run
 
