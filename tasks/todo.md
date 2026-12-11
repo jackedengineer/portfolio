@@ -264,13 +264,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `requireOwner()`, the guarded studio layout and a first studio page. Keep the studio out of search engines.
 
 **Acceptance criteria:**
-- [ ] Signed out, `/studio` and any page under it redirect to `/studio/sign-in`
-- [ ] `requireOwner()` rejects a missing, expired or forged session
-- [ ] Studio pages carry `noindex`, and `robots.txt` disallows `/studio`
+- [x] Signed out, `/studio` and any page under it redirect to `/studio/sign-in`
+- [x] `requireOwner()` rejects a missing, expired or forged session
+- [x] Studio pages carry `noindex`, and `robots.txt` disallows `/studio`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/session.test.ts`
-- [ ] Manual check: `curl -i /studio` signed out
+- [x] Tests pass: `pnpm vitest run src/server/auth/session.test.ts`
+- [x] Manual check: `curl -i /studio` signed out
 
 **Dependencies:** Task 11
 
@@ -283,7 +283,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 2a: after tasks 10 to 12
 
-- [ ] The abuse-case tests for enrolment and signed-out access pass
+- [x] The abuse-case tests for enrolment and signed-out access pass
 
 ## Task 13: Sign-in and setup pages
 
