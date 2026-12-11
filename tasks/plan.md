@@ -107,11 +107,11 @@ Every other library pattern is checked against its documentation in the task tha
 
 - [x] Task 18: Note list and new note
 - [x] Task 19: Save a draft with a version check
-- [ ] Task 20: Editor page with autosave
+- [x] Task 20: Editor page with autosave
 
 #### Checkpoint 3a
 
-- [ ] A note can be created, typed into and reloaded with its text intact
+- [x] A note can be created, typed into and reloaded with its text intact
 
 - [ ] Task 21: CodeMirror editor
 - [ ] Task 22: Live preview from the public renderer

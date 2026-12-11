@@ -451,20 +451,24 @@ Decided while building: until a note is first published, its address follows its
 
 **Description:** Build the editor page with the note's fields and a plain text area, driven by the autosave state machine.
 
+Found while building: a save sent after the session has ended is turned away by the request guard before the action runs, and reaches the editor as a failed request. The editor then asks the sign-in service whether there is a session, so it can say "your session has ended" and keep trying. Signing in from another tab is enough to get the text saved.
+
+The fields cannot be typed into until the page's script has taken over, because text typed before that would never be sent.
+
 **Acceptance criteria:**
-- [ ] Text is saved within about a second of pausing, the status says so, and a reload shows it
-- [ ] A refused save shows the conflict state, keeps the local text on screen and overwrites nothing
-- [ ] Leaving with unsaved text asks first
+- [x] Text is saved within about a second of pausing, the status says so, and a reload shows it
+- [x] A refused save shows the conflict state, keeps the local text on screen and overwrites nothing
+- [x] Leaving with unsaved text asks first
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/components/studio/autosave.test.ts`
-- [ ] `pnpm test:e2e`, including a second tab that makes the first one stale
+- [x] Tests pass: `pnpm vitest run src/components/studio/autosave.test.ts`
+- [x] `pnpm test:e2e`, including a second tab that makes the first one stale
 
 **Dependencies:** Task 19
 
 **Files likely touched:**
 - `src/app/studio/(guarded)/notes/[id]/page.tsx`
-- `src/components/studio/note-editor.tsx`
+- `src/components/studio/note-editor.tsx`, `src/components/studio/save-status.tsx`, `src/components/studio/use-autosave.ts`
 - `src/components/studio/autosave.ts`, `src/components/studio/autosave.test.ts`
 - `e2e/editor.spec.ts`
 
@@ -472,7 +476,7 @@ Decided while building: until a note is first published, its address follows its
 
 ## Checkpoint 3a: after tasks 18 to 20
 
-- [ ] A note can be created, typed into and reloaded with its text intact
+- [x] A note can be created, typed into and reloaded with its text intact
 
 ## Task 21: CodeMirror editor
 
