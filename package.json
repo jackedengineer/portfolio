@@ -19,7 +19,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
     "e2e:prepare": "tsx e2e/prepare.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "studio:reset": "tsx --env-file-if-exists=.env.local scripts/studio-reset.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.28",

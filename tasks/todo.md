@@ -369,12 +369,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `pnpm studio:reset`, which deletes every passkey and session so enrolment reopens.
 
 **Acceptance criteria:**
-- [ ] After the script, the enrolment rule allows one new passkey
-- [ ] Existing sessions stop working
-- [ ] The script prints what it removed and no secret
+- [x] After the script, the enrolment rule allows one new passkey
+- [x] Existing sessions stop working
+- [x] The script prints what it removed and no secret
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/reset.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/reset.test.ts`
 
 **Dependencies:** Task 16
 

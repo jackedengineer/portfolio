@@ -48,6 +48,32 @@ pnpm db:seed
 
 `pnpm db:migrate` creates or updates the tables. `pnpm db:seed` loads the four sample notes; it is safe to run twice and refuses to run in production.
 
+## The studio
+
+The studio at `/studio` is where notes will be written. It is for one person, signed in with a passkey. It needs two more values in the environment:
+
+```bash
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env.local
+```
+
+```bash
+echo "STUDIO_SETUP_TOKEN=$(openssl rand -hex 32)" >> .env.local
+```
+
+To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. You can then remove `STUDIO_SETUP_TOKEN` from the environment.
+
+After that, sign in at `/studio/sign-in`.
+
+If you lose the passkey, this shows what a reset would remove:
+
+```bash
+pnpm studio:reset
+```
+
+Run it again with `--yes` to delete every passkey and session. Enrolment is then open again for whoever has the setup token.
+
+A passkey is tied to the site's address. One made on `localhost` does not work on the live site, and the other way round.
+
 ## Tests
 
 `pnpm check` runs the linter, the type checker, and the unit and integration tests. The integration tests run the real migrations on a Postgres that lives in memory, so they need no database server.
@@ -86,6 +112,7 @@ The studio for writing notes in the browser is being built. Until it lands, the 
 
 ## Before going live
 
-- Set `NEXT_PUBLIC_SITE_URL` to the real address.
+- Set `NEXT_PUBLIC_SITE_URL` to the real address. Passkeys are tied to it.
+- Set `DATABASE_URL`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN` on the host, run `pnpm db:migrate`, then enrol your passkey.
 - Fill in `email`, `resume` and `lifts` in `content/site.ts`.
 - Do not run `pnpm db:seed` against the live database.
