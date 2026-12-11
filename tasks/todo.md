@@ -333,7 +333,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [x] Enrol, sign out and sign in pass end to end
 - [x] A wrong token and a second enrolment are refused in the browser
-- [x] A studio change replayed without the session cookie is refused, and the cookie is `httpOnly` with `sameSite=lax`
+- [x] A signed-out POST to a studio address is redirected, and the cookie is `httpOnly` with `sameSite=lax` (replaying a real studio action without a cookie moves to task 18, where the first action exists)
 
 **Verification:**
 - [x] `pnpm test:e2e`
@@ -398,6 +398,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 ## Task 18: Note list and new note
 
 **Description:** Show every note in the studio with its state, and add the button that creates a draft and opens it.
+
+From the module 2 review: the framework runs a server action by its id on any address, so the request-level guard does not cover one posted to `/` or `/studio/sign-in`. The browser test must post the create action's real id, with no session cookie, to an open address and see it refused.
 
 **Acceptance criteria:**
 - [ ] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none

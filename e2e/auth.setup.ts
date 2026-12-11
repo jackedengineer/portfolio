@@ -49,7 +49,7 @@ test("a signed-out visit to the studio is redirected to sign-in", async ({ reque
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
-test("a signed-out request that tries to change something is redirected, not run", async ({ request }) => {
+test("a signed-out POST to a studio address is redirected, not run", async ({ request }) => {
   const response = await request.post("/studio", { maxRedirects: 0, headers: { "next-action": "0".repeat(40) }, data: "[]" });
   expect(response.status()).toBe(307);
 });
@@ -79,16 +79,39 @@ test("enrolment is closed once a passkey exists", async ({ request }) => {
   await expect(page.getByLabel("Setup token")).toHaveCount(0);
 
   // Asking the sign-in service directly with the right token is refused too.
-  const direct = await request.get(`/api/auth/passkey/generate-register-options?context=${E2E_SETUP_TOKEN}`);
-  expect(direct.status()).toBe(403);
+  const begin = await request.post("/api/auth/enrolment/begin", { data: { token: E2E_SETUP_TOKEN } });
+  expect(begin.status()).toBe(403);
+  expect((await request.get("/api/auth/passkey/generate-register-options")).status()).toBe(403);
 });
 
-test("signing out ends the session", async () => {
+test("being signed in is not enough to remove or replace the passkey", async () => {
+  // These calls carry the owner's session cookie, as a thief with a copied cookie would.
+  const asOwner = page.request;
+  expect((await asOwner.get("/api/auth/get-session")).ok()).toBe(true);
+  expect((await asOwner.get("/api/auth/passkey/list-user-passkeys")).status()).toBe(404);
+  expect((await asOwner.post("/api/auth/passkey/delete-passkey", { data: { id: "any" } })).status()).toBe(404);
+  expect((await asOwner.post("/api/auth/update-user", { data: { name: "Someone else" } })).status()).toBe(404);
+  expect((await asOwner.get("/api/auth/passkey/generate-register-options")).status()).toBe(403);
+});
+
+test("the sign-in service refuses requests that come from another site", async ({ request }) => {
+  const fromElsewhere = { "sec-fetch-site": "cross-site" };
+  expect((await request.get("/api/auth/passkey/generate-authenticate-options", { headers: fromElsewhere })).status()).toBe(403);
+  expect((await request.get("/api/auth/made-up-endpoint")).status()).toBe(404);
+});
+
+test("signing out ends the session on the server, not just in this browser", async ({ request }) => {
+  const kept = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  expect((await request.get("/studio", { headers: { cookie: kept }, maxRedirects: 0 })).status()).toBe(200);
+
   await page.goto("/studio");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
   await page.goto("/studio");
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
+
+  // A copy of the cookie taken before sign-out no longer opens the studio.
+  expect((await request.get("/studio", { headers: { cookie: kept }, maxRedirects: 0 })).status()).toBe(307);
 });
 
 test("the passkey signs the owner back in", async () => {

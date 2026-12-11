@@ -14,6 +14,7 @@ test("every response carries the security headers", async ({ request }) => {
     expect(headers["x-frame-options"], path).toBe("DENY");
     expect(headers["referrer-policy"], path).toBe("strict-origin-when-cross-origin");
     expect(headers["permissions-policy"], path).toBe("camera=(), microphone=(), geolocation=()");
+    expect(headers["cross-origin-opener-policy"], path).toBe("same-origin");
   }
 });
 
@@ -27,9 +28,15 @@ test.describe("under the script policy", () => {
     });
     page.on("pageerror", (error) => violations.push(String(error)));
 
-    for (const path of ["/", "/notes/a-like-is-a-pull-request", "/studio/sign-in", "/studio"]) {
+    for (const [path, heading] of [
+      ["/", /I ship products/],
+      ["/notes/a-like-is-a-pull-request", "A like is a pull request"],
+      ["/studio/sign-in", "Sign in"],
+      // "Notes" is the signed-in studio's heading: landing on the sign-in page here would fail.
+      ["/studio", "Notes"],
+    ] as const) {
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     }
     // The copy button is the one script-driven control on a public page.
     await page.goto("/notes/a-like-is-a-pull-request");

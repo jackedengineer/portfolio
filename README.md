@@ -60,17 +60,17 @@ echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env.local
 echo "STUDIO_SETUP_TOKEN=$(openssl rand -hex 32)" >> .env.local
 ```
 
-To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. You can then remove `STUDIO_SETUP_TOKEN` from the environment.
+To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
 
 After that, sign in at `/studio/sign-in`.
 
-If you lose the passkey, this shows what a reset would remove:
+If you lose the passkey, point `DATABASE_URL` at the site's database and run this. It shows what a reset would remove and changes nothing:
 
 ```bash
 pnpm studio:reset
 ```
 
-Run it again with `--yes` to delete every passkey and session. Enrolment is then open again for whoever has the setup token.
+It prints the exact command that does the reset, which names the database so it cannot hit the wrong one. After a reset, set a new `STUDIO_SETUP_TOKEN` on the host and enrol again at `/studio/setup`.
 
 A passkey is tied to the site's address. One made on `localhost` does not work on the live site, and the other way round.
 
