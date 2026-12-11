@@ -50,7 +50,7 @@ pnpm db:seed
 
 ## The studio
 
-The studio at `/studio` is where notes will be written. It is for one person, signed in with a passkey. It needs two more values in the environment:
+The studio at `/studio` is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in the environment:
 
 ```bash
 echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env.local
@@ -74,6 +74,17 @@ It prints the exact command that does the reset, which names the database so it 
 
 A passkey is tied to the site's address. One made on `localhost` does not work on the live site, and the other way round.
 
+### Writing and publishing
+
+- **New note** on `/studio` starts a draft. Text is saved about a second after you stop typing, and the top of the editor always says whether it is saved.
+- **Preview** shows the note as readers will see it. **History** lists the copies kept while you wrote (at most one every ten minutes, and one at each publish); any of them can be read and restored.
+- **Publish** puts the saved text on the site and gives the note its entry number. Later edits stay private until you press **Publish changes**.
+- **Unpublish** takes the note off the site. It keeps its text, its history and its number.
+- **Change the address** moves a note. If it has ever been public, the old address redirects to the new one.
+- A draft that was never published can be deleted. A note that has been published can only be unpublished.
+
+A published change shows on the note's page, the home page, the notes list, the feed, the sitemap, `llms.txt` and the Markdown copy within a few seconds, with no deploy.
+
 ## Tests
 
 `pnpm check` runs the linter, the type checker, and the unit and integration tests. The integration tests run the real migrations on a Postgres that lives in memory, so they need no database server.
@@ -85,6 +96,8 @@ E2E_DATABASE_URL=postgres://user:password@localhost:5432/portfolio_e2e pnpm test
 ```
 
 That command empties the database it is given, so it refuses any database whose name does not contain `e2e` or `test`.
+
+One of the browser tests, `e2e/script-weight.spec.ts`, measures the script each public page loads and fails if a page has grown more than 2 kB since before the studio existed, or if any of the editor's code reaches a public page.
 
 ## What a note can contain
 
@@ -108,11 +121,10 @@ Nothing in a note is ever run, and raw HTML is dropped.
 
 Each published note is also served as plain Markdown at `/notes/<address>.md`, and listed in `/feed.xml`, `/sitemap.xml` and `/llms.txt`.
 
-The studio for writing notes in the browser is being built. Until it lands, the sample notes are the only way in.
-
 ## Before going live
 
 - Set `NEXT_PUBLIC_SITE_URL` to the real address. Passkeys are tied to it.
 - Set `DATABASE_URL`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN` on the host, run `pnpm db:migrate`, then enrol your passkey.
 - Fill in `email`, `resume` and `lifts` in `content/site.ts`.
 - Do not run `pnpm db:seed` against the live database.
+- After enrolling, remove `STUDIO_SETUP_TOKEN` from the host.

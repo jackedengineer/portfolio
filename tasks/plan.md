@@ -129,15 +129,15 @@ Every other library pattern is checked against its documentation in the task tha
 
 ### Module 4: `publishing` (branch `feature/publishing`)
 
-- [ ] Task 26: Publish and republish from the studio
-- [ ] Task 27: Unpublish
-- [ ] Task 28: Change a published note's address
+- [x] Task 26: Publish and republish from the studio
+- [x] Task 27: Unpublish
+- [x] Task 28: Change a published note's address
 
 #### Checkpoint 4a
 
-- [ ] Success criteria 7, 9 and 11 hold in the browser tests
+- [x] Success criteria 7, 9 and 11 hold in the browser tests
 
-- [ ] Task 29: Release checks and setup instructions
+- [x] Task 29: Release checks and setup instructions
 
 #### Checkpoint 4: V1 complete
 
