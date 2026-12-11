@@ -5,38 +5,54 @@ import { notFound } from "next/navigation";
 import { NoteActions } from "@/components/note-actions";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { renderMarkdown } from "@/lib/markdown";
-import { formatDate, getNote, getNotes, noteNumber } from "@/lib/notes";
+import { formatDate, noteNumber } from "@/lib/note-format";
+import { publishedNote, publishedNotes, renderedNote } from "@/server/notes/public";
 import { site } from "@content/site";
 
 type Props = { params: Promise<{ slug: string }> };
 
-export const dynamicParams = false;
+/*
+  A note published after the build is not in the list below. Its first visitor
+  waits for the whole page, which is then stored like the prebuilt ones. Waiting
+  is what lets an unknown or unpublished address answer with a real 404.
+  https://nextjs.org/docs/app/api-reference/file-conventions/route-segment-config/ensureStatic#navigation
+*/
+export const ensureStatic = "navigation";
+
+/** The build needs at least one address. With nothing published yet, this one stands in and is "not found". */
+const NO_NOTES_YET = "no-notes-yet";
 
 export async function generateStaticParams() {
-  return (await getNotes()).map((note) => ({ slug: note.slug }));
+  const notes = await publishedNotes();
+  return notes.length > 0 ? notes.map((note) => ({ slug: note.slug })) : [{ slug: NO_NOTES_YET }];
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const note = await getNote((await params).slug);
+  const note = await publishedNote((await params).slug);
   if (!note) return {};
   const path = `/notes/${note.slug}`;
   return {
     title: note.title,
     description: note.summary,
     alternates: { canonical: path, types: { "text/markdown": `${path}.md` } },
-    openGraph: { type: "article", title: note.title, description: note.summary, url: path, publishedTime: note.date.toISOString() },
+    openGraph: {
+      type: "article",
+      title: note.title,
+      description: note.summary,
+      url: path,
+      publishedTime: note.publishedAt.toISOString(),
+      modifiedTime: note.updatedAt.toISOString(),
+    },
   };
 }
 
 export default async function NotePage({ params }: Props) {
   const { slug } = await params;
-  const notes = await getNotes();
-  const note = notes.find((n) => n.slug === slug);
-  if (!note) notFound();
+  const rendered = await renderedNote(slug);
+  if (!rendered) notFound();
+  const { note, content, toc } = rendered;
 
-  const { content, toc } = await renderMarkdown(note.body);
-  const older = notes.find((n) => n.no < note.no);
+  const older = (await publishedNotes()).find((other) => other.no < note.no);
   const path = `/notes/${note.slug}`;
   const meta = [`No. ${noteNumber(note.no)}`, note.topic, note.project].filter(Boolean).join(" · ");
 
@@ -45,7 +61,8 @@ export default async function NotePage({ params }: Props) {
     "@type": "BlogPosting",
     headline: note.title,
     description: note.summary,
-    datePublished: note.date.toISOString(),
+    datePublished: note.publishedAt.toISOString(),
+    dateModified: note.updatedAt.toISOString(),
     url: `${site.url}${path}`,
     author: { "@type": "Person", name: site.name, url: site.url },
   };
@@ -65,8 +82,8 @@ export default async function NotePage({ params }: Props) {
               <p className="text-[clamp(20px,1.8vw,24px)] leading-[1.4]">{note.summary}</p>
               <p className="label label-lg">
                 {note.sample && "Sample post · "}
-                <time dateTime={note.date.toISOString().slice(0, 10)}>{formatDate(note.date)}</time> · {note.minutes} min
-                read
+                <time dateTime={note.publishedAt.toISOString().slice(0, 10)}>{formatDate(note.publishedAt)}</time> ·{" "}
+                {note.minutes} min read
               </p>
             </div>
             <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-5">

@@ -1,15 +1,13 @@
-import { getNotes } from "@/lib/notes";
+import { publishedNotes } from "@/server/notes/public";
 import { site } from "@content/site";
-
-export const dynamic = "force-static";
 
 function escapeXml(value: string): string {
   return value.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c] ?? c);
 }
 
 export async function GET() {
-  const notes = await getNotes();
-  const updated = notes.reduce((latest, n) => (n.date > latest ? n.date : latest), new Date(0));
+  const notes = await publishedNotes();
+  const updated = notes.reduce((latest, n) => (n.updatedAt > latest ? n.updatedAt : latest), new Date(0));
   const entries = notes
     .map((note) => {
       const url = `${site.url}/notes/${note.slug}`;
@@ -17,7 +15,8 @@ export async function GET() {
     <title>${escapeXml(note.title)}</title>
     <link href="${escapeXml(url)}"/>
     <id>${escapeXml(url)}</id>
-    <updated>${note.date.toISOString()}</updated>
+    <updated>${note.updatedAt.toISOString()}</updated>
+    <published>${note.publishedAt.toISOString()}</published>
     <summary>${escapeXml(note.summary)}</summary>
   </entry>`;
     })
@@ -30,7 +29,7 @@ export async function GET() {
   <link href="${escapeXml(site.url)}/feed.xml" rel="self"/>
   <link href="${escapeXml(site.url)}/"/>
   <id>${escapeXml(site.url)}/</id>
-  <updated>${(notes.length > 0 ? updated : new Date()).toISOString()}</updated>
+  <updated>${updated.toISOString()}</updated>
   <author><name>${escapeXml(site.name)}</name></author>
 ${entries}
 </feed>

@@ -1,9 +1,10 @@
 import Link from "next/link";
 
-import { noteNumber, type Note } from "@/lib/notes";
+import { noteNumber } from "@/lib/note-format";
+import type { PublishedNote } from "@/server/notes/types";
 
 /** One line of the notes log. */
-export function NoteRow({ note }: { note: Note }) {
+export function NoteRow({ note }: { note: PublishedNote }) {
   return (
     <Link
       href={`/notes/${note.slug}`}

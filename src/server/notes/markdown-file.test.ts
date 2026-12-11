@@ -15,7 +15,7 @@ Two words.
 describe("parseNoteFile", () => {
   it("reads the frontmatter and the body", () => {
     const file = parseNoteFile("a-title", valid);
-    expect(file).toMatchObject({ slug: "a-title", no: 7, title: "A title", summary: "A summary.", sample: false, body: "Two words." });
+    expect(file).toMatchObject({ slug: "a-title", no: 7, title: "A title", summary: "A summary.", body: "Two words." });
     expect(file.date.toISOString()).toBe("2026-11-24T00:00:00.000Z");
   });
 

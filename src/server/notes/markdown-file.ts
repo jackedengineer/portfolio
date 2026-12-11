@@ -14,10 +14,6 @@ const frontmatter = z.object({
   date: z.coerce.date(),
   topic: z.string().min(1).optional(),
   project: z.string().min(1).optional(),
-  /** A placeholder entry. Shown with a "Sample" tag until it is replaced. */
-  sample: z.boolean().default(false),
-  /** Visible while developing, left out of the built site. */
-  draft: z.boolean().default(false),
 });
 
 export type NoteFile = z.infer<typeof frontmatter> & {

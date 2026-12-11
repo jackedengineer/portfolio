@@ -105,13 +105,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Turn on Cache Components, add cached public reads tagged `notes`, and switch the home page and the notes index to them. Record the caching decision.
 
 **Acceptance criteria:**
-- [ ] With a seeded database both pages list the four notes exactly as they do today
-- [ ] With an empty database both pages show their empty state and `pnpm build` passes
-- [ ] Neither page reads `content/` any more
+- [x] With a seeded database both pages list the four notes exactly as they do today
+- [x] With an empty database both pages show their empty state and `pnpm build` passes
+- [x] Neither page reads `content/` any more
 
 **Verification:**
-- [ ] Build succeeds: `pnpm build` against a seeded and an empty database
-- [ ] Manual check: screenshots of both pages match the current ones
+- [x] Build succeeds: `pnpm build` against a seeded and an empty database
+- [x] Manual check: screenshots of both pages match the current ones
 
 **Dependencies:** Task 4
 
@@ -128,13 +128,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Switch the note page and the `.md` route to the cached reads. This task starts by building against an empty database, which settles the first risk in the plan.
 
 **Acceptance criteria:**
-- [ ] A published note's page and `.md` copy render as they do today
-- [ ] A draft's address and an unknown address return "not found" for both
-- [ ] `pnpm build` passes with no published notes, and ADR-003 says how
+- [x] A published note's page and `.md` copy render as they do today
+- [x] A draft's address and an unknown address return "not found" for both
+- [x] `pnpm build` passes with no published notes, and ADR-003 says how
 
 **Verification:**
-- [ ] Build succeeds: `pnpm build` against a seeded and an empty database
-- [ ] Manual check: `curl -i` a published address, a draft address and each `.md` copy
+- [x] Build succeeds: `pnpm build` against a seeded and an empty database
+- [x] Manual check: `curl -i` a published address, a draft address and each `.md` copy
 
 **Dependencies:** Task 5
 
@@ -150,13 +150,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Switch the remaining public outputs to the cached reads and delete the file loader.
 
 **Acceptance criteria:**
-- [ ] The feed, the sitemap and `llms.txt` list exactly the published notes
-- [ ] `src/lib/notes.ts` no longer reads files, and nothing imports a file reader at request time
-- [ ] The formatting helpers the pages use keep their tests
+- [x] The feed, the sitemap and `llms.txt` list exactly the published notes
+- [x] `src/lib/notes.ts` no longer reads files, and nothing imports a file reader at request time
+- [x] The formatting helpers the pages use keep their tests
 
 **Verification:**
-- [ ] Tests pass: `pnpm check`
-- [ ] Manual check: `curl` each output against a seeded database
+- [x] Tests pass: `pnpm check`
+- [x] Manual check: `curl` each output against a seeded database
 
 **Dependencies:** Task 6
 

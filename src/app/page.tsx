@@ -5,11 +5,11 @@ import { SectionHeading } from "@/components/section-heading";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { WorkLog } from "@/components/work-log";
-import { getNotes } from "@/lib/notes";
+import { publishedNotes } from "@/server/notes/public";
 import { projects, site } from "@content/site";
 
 export default async function HomePage() {
-  const notes = await getNotes();
+  const notes = await publishedNotes();
   const latest = notes.slice(0, 4);
   const noteSlugs = new Set(notes.map((n) => n.slug));
 
