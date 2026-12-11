@@ -60,11 +60,11 @@ Every other library pattern is checked against its documentation in the task tha
 
 - [x] Task 1: Database client, environment check and test database
 - [x] Task 2: Notes schema and first migration
-- [ ] Task 3: Create, publish and read notes in the repository
+- [x] Task 3: Create, publish and read notes in the repository
 
 #### Checkpoint 1a
 
-- [ ] `pnpm check` passes and the repository tests run against the real migration
+- [x] `pnpm check` passes and the repository tests run against the real migration
 
 - [ ] Task 4: Seed the sample notes
 - [ ] Task 5: Home page and notes index read from the database

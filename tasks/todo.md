@@ -58,12 +58,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the smallest repository path that proves the model: create a note, publish it, and read it the way the public site will. Includes generating an address from a title.
 
 **Acceptance criteria:**
-- [ ] Publishing stores a revision and assigns the next entry number, and two publishes never get the same number
-- [ ] The public reads return only published notes, newest number first, with the published revision's text
-- [ ] A draft's address returns nothing from the public reads
+- [x] Publishing stores a revision and assigns the next entry number, and two publishes never get the same number
+- [x] The public reads return only published notes, newest number first, with the published revision's text
+- [x] A draft's address returns nothing from the public reads
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
 
 **Dependencies:** Task 2
 
@@ -75,8 +75,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 1a: after tasks 1 to 3
 
-- [ ] `pnpm check` passes
-- [ ] Repository tests run against the real migration, not a hand-written schema
+- [x] `pnpm check` passes
+- [x] Repository tests run against the real migration, not a hand-written schema
 
 ## Task 4: Seed the sample notes
 

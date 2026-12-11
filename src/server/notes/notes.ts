@@ -1,0 +1,137 @@
+import { desc, eq, like, or, sql } from "drizzle-orm";
+
+import type { Database } from "@/db/database";
+import type { NoteId } from "@/db/ids";
+import { notes, redirects, revisions } from "@/db/schema";
+
+import { slugify } from "./slug";
+import type { PublishableField, PublishedNote, PublishResult } from "./types";
+
+const WORDS_PER_MINUTE = 220;
+const PUBLISHABLE: PublishableField[] = ["title", "summary", "body"];
+
+/** The first of base, base-2, base-3… that no note uses and no redirect points from. */
+async function freeSlug(db: Database, base: string): Promise<string> {
+  const numbered = `${base}-%`;
+  const taken = new Set(
+    [
+      ...(await db.select({ slug: notes.slug }).from(notes).where(or(eq(notes.slug, base), like(notes.slug, numbered)))),
+      ...(await db
+        .select({ slug: redirects.fromSlug })
+        .from(redirects)
+        .where(or(eq(redirects.fromSlug, base), like(redirects.fromSlug, numbered)))),
+    ].map((row) => row.slug),
+  );
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  }
+}
+
+/** Start a draft. Its address comes from the title and can be changed until it is published. */
+export async function createNote(
+  db: Database,
+  input: { title?: string },
+): Promise<{ id: NoteId; slug: string; version: number }> {
+  const title = input.title?.trim() ?? "";
+  const slug = await freeSlug(db, slugify(title) || "untitled");
+  const [note] = await db
+    .insert(notes)
+    .values({ slug, title })
+    .returning({ id: notes.id, slug: notes.slug, version: notes.version });
+  return note;
+}
+
+/**
+ * Make a note's current text public. The text is frozen as a revision and the
+ * note is pointed at it. A note keeps the entry number it got the first time.
+ */
+export async function publishNote(
+  db: Database,
+  input: { id: NoteId; baseVersion: number; now?: Date },
+): Promise<PublishResult> {
+  return db.transaction(async (tx): Promise<PublishResult> => {
+    // Numbering reads the highest number and adds one, so two publishes must not do it at the same time.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.no'))`);
+
+    const [note] = await tx.select().from(notes).where(eq(notes.id, input.id)).for("update");
+    if (!note) return { ok: false, reason: "not-found" };
+    if (note.version !== input.baseVersion) {
+      return { ok: false, reason: "conflict", currentVersion: note.version };
+    }
+    const missing = PUBLISHABLE.filter((field) => note[field].trim() === "");
+    if (missing.length > 0) return { ok: false, reason: "incomplete", missing };
+
+    const [revision] = await tx
+      .insert(revisions)
+      .values({
+        noteId: note.id,
+        reason: "publish",
+        noteVersion: note.version,
+        title: note.title,
+        summary: note.summary,
+        topic: note.topic,
+        project: note.project,
+        body: note.body,
+      })
+      .returning({ id: revisions.id });
+
+    let no = note.no;
+    if (no === null) {
+      const [highest] = await tx.select({ next: sql<number>`coalesce(max(${notes.no}), 0) + 1` }).from(notes);
+      no = Number(highest.next);
+    }
+
+    await tx
+      .update(notes)
+      .set({
+        publishedRevisionId: revision.id,
+        no,
+        firstPublishedAt: note.firstPublishedAt ?? input.now ?? new Date(),
+      })
+      .where(eq(notes.id, note.id));
+    return { ok: true, no };
+  });
+}
+
+/** Published notes joined to the revision readers are served. A draft has no such revision, so it never appears. */
+function publishedRows(db: Database) {
+  return db
+    .select({
+      slug: notes.slug,
+      no: notes.no,
+      sample: notes.sample,
+      publishedAt: notes.firstPublishedAt,
+      title: revisions.title,
+      summary: revisions.summary,
+      topic: revisions.topic,
+      project: revisions.project,
+      body: revisions.body,
+      updatedAt: revisions.createdAt,
+    })
+    .from(notes)
+    .innerJoin(revisions, eq(notes.publishedRevisionId, revisions.id));
+}
+
+type PublishedRow = Awaited<ReturnType<typeof publishedRows>>[number];
+
+function toPublishedNote(row: PublishedRow): PublishedNote {
+  const { no, publishedAt } = row;
+  if (no === null || publishedAt === null) {
+    // The check constraint note_published_is_numbered_and_dated rules this out.
+    throw new Error(`The published note "${row.slug}" has no entry number or date`);
+  }
+  const words = row.body.split(/\s+/).filter(Boolean).length;
+  return { ...row, no, publishedAt, minutes: Math.max(1, Math.round(words / WORDS_PER_MINUTE)) };
+}
+
+/** Every published note, newest entry number first. */
+export async function listPublished(db: Database): Promise<PublishedNote[]> {
+  return (await publishedRows(db).orderBy(desc(notes.no))).map(toPublishedNote);
+}
+
+/** The published note at an address, or undefined if there is none or it is a draft. */
+export async function getPublishedBySlug(db: Database, slug: string): Promise<PublishedNote | undefined> {
+  const [row] = await publishedRows(db).where(eq(notes.slug, slug));
+  return row ? toPublishedNote(row) : undefined;
+}

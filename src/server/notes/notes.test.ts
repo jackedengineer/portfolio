@@ -1,0 +1,128 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
+import type { NoteId } from "@/db/ids";
+import { notes } from "@/db/schema";
+import { createTestDatabase, emptyTables } from "@/db/testing";
+
+import { createNote, getPublishedBySlug, listPublished, publishNote } from "./notes";
+
+describe("the notes repository", async () => {
+  const { db, close } = await createTestDatabase();
+  afterAll(close);
+  beforeEach(() => emptyTables(db));
+
+  /** A note with enough text to publish, at version 1. */
+  async function writtenNote(title: string) {
+    const note = await createNote(db, { title });
+    await db.update(notes).set({ summary: `About ${title}.`, body: `Body of ${title}.` }).where(eq(notes.id, note.id));
+    return note;
+  }
+
+  const missingId = "00000000-0000-4000-8000-000000000000" as NoteId;
+
+  describe("createNote", () => {
+    it("starts a draft whose address comes from the title", async () => {
+      expect(await createNote(db, { title: "A like is a pull request" })).toMatchObject({
+        slug: "a-like-is-a-pull-request",
+        version: 1,
+      });
+    });
+
+    it("gives the second note with the same title a different address", async () => {
+      await createNote(db, { title: "Same title" });
+      expect((await createNote(db, { title: "Same title" })).slug).toBe("same-title-2");
+      expect((await createNote(db, { title: "Same title" })).slug).toBe("same-title-3");
+    });
+
+    it("calls a note with no usable title untitled", async () => {
+      expect((await createNote(db, {})).slug).toBe("untitled");
+      expect((await createNote(db, { title: "!!!" })).slug).toBe("untitled-2");
+    });
+  });
+
+  describe("publishNote", () => {
+    it("gives each note the next entry number", async () => {
+      const first = await writtenNote("First");
+      const second = await writtenNote("Second");
+      expect(await publishNote(db, { id: first.id, baseVersion: 1 })).toEqual({ ok: true, no: 1 });
+      expect(await publishNote(db, { id: second.id, baseVersion: 1 })).toEqual({ ok: true, no: 2 });
+    });
+
+    it("never gives two notes the same number when they are published at once", async () => {
+      const ids = await Promise.all(["A", "B", "C"].map(async (title) => (await writtenNote(title)).id));
+      const results = await Promise.all(ids.map((id) => publishNote(db, { id, baseVersion: 1 })));
+      expect(results.map((r) => (r.ok ? r.no : r.reason)).sort()).toEqual([1, 2, 3]);
+    });
+
+    it("keeps a note's number when it is published again", async () => {
+      const note = await writtenNote("Stays first");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await publishNote(db, { id: (await writtenNote("Second")).id, baseVersion: 1 });
+      expect(await publishNote(db, { id: note.id, baseVersion: 1 })).toEqual({ ok: true, no: 1 });
+    });
+
+    it("refuses, and publishes nothing, when the note changed since the caller read it", async () => {
+      const note = await writtenNote("Moved on");
+      await db.update(notes).set({ version: 4 }).where(eq(notes.id, note.id));
+      expect(await publishNote(db, { id: note.id, baseVersion: 1 })).toEqual({
+        ok: false,
+        reason: "conflict",
+        currentVersion: 4,
+      });
+      expect(await listPublished(db)).toEqual([]);
+    });
+
+    it("refuses a note with no title, summary or body, and says which", async () => {
+      const note = await createNote(db, {});
+      expect(await publishNote(db, { id: note.id, baseVersion: 1 })).toEqual({
+        ok: false,
+        reason: "incomplete",
+        missing: ["title", "summary", "body"],
+      });
+    });
+
+    it("refuses an id that does not exist", async () => {
+      expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("the public reads", () => {
+    it("list published notes only, newest number first", async () => {
+      const first = await writtenNote("First");
+      await writtenNote("Still a draft");
+      const third = await writtenNote("Third");
+      await publishNote(db, { id: first.id, baseVersion: 1 });
+      await publishNote(db, { id: third.id, baseVersion: 1 });
+
+      expect((await listPublished(db)).map((n) => [n.no, n.title])).toEqual([
+        [2, "Third"],
+        [1, "First"],
+      ]);
+    });
+
+    it("serve the text as it was published, not the working copy", async () => {
+      const note = await writtenNote("As published");
+      const publishedAt = new Date("2026-12-01T10:00:00Z");
+      await publishNote(db, { id: note.id, baseVersion: 1, now: publishedAt });
+      await db.update(notes).set({ title: "Edited since", body: "Unfinished.", version: 2 }).where(eq(notes.id, note.id));
+
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({
+        slug: "as-published",
+        no: 1,
+        title: "As published",
+        summary: "About As published.",
+        body: "Body of As published.",
+        publishedAt,
+        sample: false,
+        minutes: 1,
+      });
+    });
+
+    it("find nothing at a draft's address or an unknown one", async () => {
+      const draft = await writtenNote("Not yet");
+      expect(await getPublishedBySlug(db, draft.slug)).toBeUndefined();
+      expect(await getPublishedBySlug(db, "never-existed")).toBeUndefined();
+    });
+  });
+});
