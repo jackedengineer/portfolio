@@ -8,8 +8,16 @@ import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
 import { draftInput, noteRef, previewInput, restoreInput, revisionRef } from "@/server/notes/input";
-import { createNote, getRevision, listRevisions, restoreRevision, saveDraft } from "@/server/notes/notes";
+import {
+  createNote,
+  deleteNote,
+  getRevision,
+  listRevisions,
+  restoreRevision,
+  saveDraft,
+} from "@/server/notes/notes";
 import type {
+  DeleteOutcome,
   PreviewOutcome,
   RestoreOutcome,
   RevisionListOutcome,
@@ -124,6 +132,24 @@ export async function restoreRevisionAction(input: unknown): Promise<RestoreOutc
     return { status: outcome };
   } catch (error) {
     logEvent("note.restore", { note: id, revision: revisionId, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/** Delete a draft that has never been published. The editor asks "are you sure" before calling this. */
+export async function deleteNoteAction(input: unknown): Promise<DeleteOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = noteRef.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  const { id } = parsed.data;
+  try {
+    const result = await deleteNote(getDb(), id);
+    const outcome = result.ok ? "deleted" : result.reason;
+    logEvent("note.delete", { note: id, outcome });
+    return { status: outcome };
+  } catch (error) {
+    logEvent("note.delete", { note: id, outcome: "failed", code: errorCode(error) });
     return { status: "failed" };
   }
 }

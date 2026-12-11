@@ -7,6 +7,7 @@ import { createTestDatabase, emptyTables } from "@/db/testing";
 
 import {
   createNote,
+  deleteNote,
   getNote,
   getPublishedBySlug,
   getRevision,
@@ -590,6 +591,50 @@ describe("the notes repository", async () => {
           slug: "a-title",
         });
       });
+    });
+  });
+
+  describe("deleteNote", () => {
+    const text = (body: string): DraftFields => ({ title: "A draft", summary: "", topic: null, project: null, body });
+    const copiesOf = (id: NoteId) => db.select({ id: revisions.id }).from(revisions).where(eq(revisions.noteId, id));
+
+    it("deletes a note that was never published, with every copy kept of it, and nothing else", async () => {
+      const kept = await writtenNote("Staying");
+      await saveDraft(db, { id: kept.id, baseVersion: 1, fields: text("Kept."), now: new Date(Date.UTC(2026, 2, 1)) });
+      const draft = await createNote(db, {});
+      await saveDraft(db, { id: draft.id, baseVersion: 1, fields: text("Going."), now: new Date(Date.UTC(2026, 2, 1)) });
+      expect(await copiesOf(draft.id)).toHaveLength(1);
+
+      expect(await deleteNote(db, draft.id)).toEqual({ ok: true });
+
+      expect(await getNote(db, draft.id)).toBeUndefined();
+      expect(await copiesOf(draft.id)).toHaveLength(0);
+      expect(await getNote(db, kept.id)).toMatchObject({ body: "Kept." });
+      expect(await copiesOf(kept.id)).toHaveLength(1);
+    });
+
+    it("refuses a note that readers can see", async () => {
+      const note = await writtenNote("Public");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      expect(await deleteNote(db, note.id)).toEqual({ ok: false, reason: "published" });
+
+      expect(await getPublishedBySlug(db, note.slug)).toBeDefined();
+      expect(await copiesOf(note.id)).toHaveLength(1);
+    });
+
+    it("refuses a note that has an entry number even when it is not public now", async () => {
+      const note = await writtenNote("Once public");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      // Taken down again. Its number, and the addresses that were given out, stay.
+      await db.update(notes).set({ publishedRevisionId: null }).where(eq(notes.id, note.id));
+
+      expect(await deleteNote(db, note.id)).toEqual({ ok: false, reason: "published" });
+      expect(await getNote(db, note.id)).toMatchObject({ no: 1 });
+    });
+
+    it("says so when there is no such note", async () => {
+      expect(await deleteNote(db, missingId)).toEqual({ ok: false, reason: "not-found" });
     });
   });
 

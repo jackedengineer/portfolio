@@ -117,7 +117,7 @@ Every other library pattern is checked against its documentation in the task tha
 - [x] Task 22: Live preview from the public renderer
 - [x] Task 23: Revisions taken while editing
 - [x] Task 24: History panel with view and restore
-- [ ] Task 24b: Delete a note that was never published
+- [x] Task 24b: Delete a note that was never published
 - [ ] Task 25: Keyboard, screen-size and accessibility pass
 
 #### Checkpoint 3: module complete

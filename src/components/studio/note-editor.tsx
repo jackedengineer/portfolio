@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type KeyboardEvent,
@@ -13,10 +14,10 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { restoreRevisionAction } from "@/app/studio/actions";
+import { deleteNoteAction, restoreRevisionAction } from "@/app/studio/actions";
 import type { RevisionId } from "@/db/ids";
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/input";
-import type { DraftFields, EditableNote, RestoreOutcome } from "@/server/notes/types";
+import type { DeleteOutcome, DraftFields, EditableNote, RestoreOutcome } from "@/server/notes/types";
 
 import { History } from "./history";
 import { StateChip } from "./note-list";
@@ -35,6 +36,13 @@ const NOT_RESTORED: Record<Exclude<RestoreOutcome["status"], "restored">, string
   "signed-out": "Your session has ended, so nothing was restored. Sign in from another tab, then try again.",
   invalid: "The site could not restore that copy.",
   failed: "The site could not restore that copy. Try again in a moment.",
+};
+const DELETE_QUESTION = "Delete this draft and its history? This cannot be undone.";
+const NOT_DELETED: Record<Exclude<DeleteOutcome["status"], "deleted" | "not-found">, string> = {
+  published: "This note has been published, so it cannot be deleted. Reload the page to see it as it is now.",
+  "signed-out": "Your session has ended, so nothing was deleted. Sign in from another tab, then try again.",
+  invalid: "The site could not delete this note.",
+  failed: "The site could not delete this note. Try again in a moment.",
 };
 
 const noSubscription = () => () => {};
@@ -68,6 +76,9 @@ export function NoteEditor({ note, projects, preview }: Props) {
     body: note.body,
   });
   const [copied, setCopied] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   /** Which half is on screen where there is room for one. A wide screen shows both and ignores this. */
   const [half, setHalf] = useState<"write" | "side">("write");
   /** What the half beside the editor holds. */
@@ -161,10 +172,38 @@ export function NoteEditor({ note, projects, preview }: Props) {
     return null;
   }
 
+  async function remove() {
+    if (deleting || !window.confirm(DELETE_QUESTION)) return;
+    setDeleting(true);
+    setDeleteProblem(null);
+    const outcome = await deleteNoteAction({ id: note.id }).catch((): DeleteOutcome => ({ status: "failed" }));
+    // A note that is already gone is what was asked for.
+    if (outcome.status === "deleted" || outcome.status === "not-found") {
+      stop();
+      // Remembered, because Back shows this same page again and it must not be an editor then.
+      setDeleted(true);
+      router.push("/studio");
+      return;
+    }
+    setDeleting(false);
+    setDeleteProblem(NOT_DELETED[outcome.status]);
+  }
+
   const show = (what: "write" | "preview" | "history") => {
     setHalf(what === "write" ? "write" : "side");
     if (what !== "write") setSide(what);
   };
+
+  if (deleted) {
+    return (
+      <p role="status" className="notice">
+        This note has been deleted.
+        <Link href="/studio" className="link self-start">
+          All notes
+        </Link>
+      </p>
+    );
+  }
 
   const tooLong = fields.body.length > BODY_LIMIT;
   /*
@@ -295,6 +334,29 @@ export function NoteEditor({ note, projects, preview }: Props) {
               </p>
             )}
           </div>
+
+          {note.no === null && (
+            <div className="mt-6 flex flex-col items-start gap-3 border-t-[length:var(--rule-light)] border-ink pt-6">
+              <button
+                type="button"
+                className="btn btn-small btn-danger"
+                aria-disabled={deleting || !hydrated}
+                aria-describedby={`${id}-delete-hint`}
+                onClick={() => void remove()}
+              >
+                {deleting ? "Deleting…" : "Delete this draft"}
+              </button>
+              <p id={`${id}-delete-hint`} className="hint">
+                Removes the note and its history for good. Once a note has been published it can no longer be deleted.
+              </p>
+              {/* Added only when there is something to say: the page has one standing alert, for saving. */}
+              {deleteProblem !== null && (
+                <p role="alert" className="notice">
+                  {deleteProblem}
+                </p>
+              )}
+            </div>
+          )}
         </div>
         <div className={`preview-pane min-w-0 ${half === "side" ? "" : "max-lg:hidden"}`}>
           {/* The preview stays mounted while the history is open, so it has not fallen behind when it comes back. */}

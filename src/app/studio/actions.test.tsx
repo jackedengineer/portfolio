@@ -7,7 +7,7 @@ import { createTestDatabase, emptyTables } from "@/db/testing";
 import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { BODY_LIMIT } from "@/server/notes/input";
-import { createNote, getNote, listRevisions, saveDraft } from "@/server/notes/notes";
+import { createNote, getNote, listRevisions, publishNote, saveDraft } from "@/server/notes/notes";
 
 const { Redirected, session, database } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
@@ -286,6 +286,75 @@ describe("the studio's actions", async () => {
       session.owner = { id: "owner" };
       expect(await actions[name](input)).toEqual({ status: "invalid" });
       expect(database.asked).toBe(0);
+    });
+  });
+  describe("deleteNoteAction", () => {
+    const TITLE = "A title that must not reach the log";
+
+    it("deletes a draft for the owner and logs which note it was, not what it said", async () => {
+      const note = await createNote(db, { title: TITLE });
+      session.owner = { id: "owner" };
+
+      expect(await actions.deleteNoteAction({ id: note.id })).toEqual({ status: "deleted" });
+
+      expect(await noteCount()).toBe(0);
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.delete", note: note.id, outcome: "deleted" })]);
+      expect(consoleText()).not.toContain(TITLE);
+    });
+
+    it("refuses a note that has been published, and deletes nothing", async () => {
+      const note = await createNote(db, { title: TITLE });
+      await db.update(notes).set({ summary: "A summary.", body: "A body." });
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      session.owner = { id: "owner" };
+
+      expect(await actions.deleteNoteAction({ id: note.id })).toEqual({ status: "published" });
+
+      expect(await noteCount()).toBe(1);
+      expect(logged()).toEqual([expect.objectContaining({ event: "note.delete", note: note.id, outcome: "published" })]);
+    });
+
+    it("says so when the note is already gone", async () => {
+      session.owner = { id: "owner" };
+      const gone = "00000000-0000-4000-8000-00000000000f";
+
+      expect(await actions.deleteNoteAction({ id: gone })).toEqual({ status: "not-found" });
+    });
+
+    it.each([undefined, {}, { id: "not-a-uuid" }, { id: "00000000-0000-4000-8000-00000000000f", force: true }])(
+      "refuses malformed input %#",
+      async (input) => {
+        await createNote(db, { title: TITLE });
+        session.owner = { id: "owner" };
+
+        expect(await actions.deleteNoteAction(input)).toEqual({ status: "invalid" });
+        expect(database.asked).toBe(0);
+        expect(await noteCount()).toBe(1);
+      },
+    );
+
+    it("answers a database failure with a plain refusal, and logs its code but not its message", async () => {
+      const note = await createNote(db, { title: TITLE });
+      session.owner = { id: "owner" };
+      const failure = new Error(`Failed query: delete from "note"\nparams: ${TITLE}`, {
+        cause: Object.assign(new Error(`could not delete ${TITLE}`), { code: "57014" }),
+      });
+      database.current = {
+        delete: () => {
+          throw failure;
+        },
+      } as unknown as Database;
+
+      const outcome = await actions.deleteNoteAction({ id: note.id }).finally(() => {
+        database.current = db;
+      });
+
+      expect(outcome).toEqual({ status: "failed" });
+      expect(logged()).toEqual([
+        expect.objectContaining({ event: "note.delete", note: note.id, outcome: "failed", code: "57014" }),
+      ]);
+      expect(consoleText()).not.toContain(TITLE);
+      expect(await noteCount()).toBe(1);
     });
   });
 });

@@ -174,6 +174,13 @@
     font-size: 16px;
   }
 
+  /* For what cannot be undone. Outlined in pen, so it is never taken for a page's main button. */
+  .btn-danger {
+    border: var(--rule-heavy) solid var(--color-pen-deep);
+    background: #fff;
+    color: var(--color-pen-deep);
+  }
+
   /* A note's state, in the studio. */
   .chip {
     font-family: var(--font-mono);

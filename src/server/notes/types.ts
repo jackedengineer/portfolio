@@ -103,6 +103,11 @@ export type RevisionOutcome = { status: "found"; revision: ShownRevision } | { s
 
 export type RestoreOutcome = { status: "restored" | "conflict" | "not-found" | Refused };
 
+/** "published" is any note with an entry number: one that readers see, or have seen. */
+export type DeleteResult = { ok: true } | { ok: false; reason: "published" | "not-found" };
+
+export type DeleteOutcome = { status: "deleted" | "published" | "not-found" | Refused };
+
 /** What the preview gets back: the text rendered as the public page renders it. */
 export type PreviewOutcome =
   | { status: "rendered"; content: ReactElement }

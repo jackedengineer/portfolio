@@ -118,4 +118,39 @@ test.describe("coming back to a note", () => {
     await expect(page.getByRole("link", { name: /Titled before the visit/ })).toHaveCount(0);
     expect((await getNote(db, note.id))?.title).toBe("Titled during the visit");
   });
+
+  test.describe("a deleted note is not an editor again when Back returns to it", () => {
+    async function remove(page: Page) {
+      await expect(page.getByRole("textbox", { name: "Title" })).toBeEditable();
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "Delete this draft" }).click();
+      await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    }
+
+    test("when the page comes back as it was left", async ({ page }) => {
+      const note = await createNote(db, { title: "Deleted, then Back" });
+      await page.goto(`/studio/notes/${note.id}`);
+      await remove(page);
+      expect(await getNote(db, note.id)).toBeUndefined();
+
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
+      await expect(page.getByRole("main")).toContainText("This note has been deleted");
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Delete this draft" })).toHaveCount(0);
+    });
+
+    test("when the site is asked for the page again", async ({ page }) => {
+      const note = await createNote(db, { title: "Deleted, then Back, from the list" });
+      // Arriving from the list makes the list read itself again on the way back, and with it this page.
+      await page.goto("/studio");
+      await page.getByRole("link", { name: /Deleted, then Back, from the list/ }).click();
+      await remove(page);
+
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
+      await expect(page.getByRole("main")).toContainText(/This note has been deleted|This page was never logged/);
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+    });
+  });
 });

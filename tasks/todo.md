@@ -580,13 +580,20 @@ Decided while building: the copy holds the text just saved. A copy of any kind c
 **Description:** Add a delete action for drafts that have never been public. Added after the plan was approved, numbered 24b so later task numbers stay as they are.
 
 **Acceptance criteria:**
-- [ ] A never-published note is deleted, with its revisions, after a confirmation
-- [ ] A note that has an entry number is refused, whether it is public now or not
-- [ ] The action refuses when signed out
+- [x] A never-published note is deleted, with its revisions, after a confirmation
+- [x] A note that has an entry number is refused, whether it is public now or not
+- [x] The action refuses when signed out
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
+
+**Found while building:**
+- The rule is part of the delete statement itself (`where no is null`), so a note published at the same moment is not deleted.
+- A note that is already gone counts as deleted: the editor leaves for the list either way.
+- The framework hides a page that is left and shows the same page again on the way back. Testing "Back after a delete" showed the editor had been written as if leaving destroyed it: after any return to a note, the text editor showed the text the page first loaded and every save was refused as out of date. Fixed in its own commit, with `e2e/return.spec.ts`. The same behaviour kept visited studio pages hidden in the document after signing out, and brought the notes list back out of date; both fixed there too.
+- A deleted note's page says so if Back brings it back as it was left, and is "not found" if the site is asked for it again.
+- Browser tests must not match hidden pages: `getByRole` leaves them out, `getByText` and `getByLabel` do not.
 
 **Dependencies:** Task 24
 

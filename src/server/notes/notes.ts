@@ -1,4 +1,4 @@
-import { and, desc, eq, like, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
 import type { NoteId, RevisionId } from "@/db/ids";
@@ -6,6 +6,7 @@ import { notes, redirects, revisions } from "@/db/schema";
 
 import { slugify } from "./slug";
 import type {
+  DeleteResult,
   DraftFields,
   EditableNote,
   NoteState,
@@ -241,6 +242,25 @@ export async function restoreRevision(
     const { version, slug } = await writeText(tx, note, { title, summary, topic, project, body }, now);
     return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
   });
+}
+
+/**
+ * Delete a note that has never been published, with the copies kept of it.
+ *
+ * A note with an entry number is refused, public now or not: its number and
+ * its address have been given out, and readers may hold links to both. The
+ * rule is part of the delete itself, so a note published at the same moment
+ * is not deleted.
+ */
+export async function deleteNote(db: Database, id: NoteId): Promise<DeleteResult> {
+  const deleted = await db
+    .delete(notes)
+    .where(and(eq(notes.id, id), isNull(notes.no)))
+    .returning({ id: notes.id });
+  if (deleted.length > 0) return { ok: true };
+
+  const [note] = await db.select({ id: notes.id }).from(notes).where(eq(notes.id, id));
+  return { ok: false, reason: note ? "published" : "not-found" };
 }
 
 /**
