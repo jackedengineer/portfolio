@@ -530,13 +530,15 @@ How it was built: the preview is a server action that returns the rendered text,
 
 **Description:** Make the save path store a revision when the last one is more than ten minutes old.
 
+Decided while building: the copy holds the text just saved. A copy of any kind counts towards the ten minutes, so a save soon after a publish keeps nothing. The same text is never kept twice in a row. A save that changes nothing writes nothing at all: no new version, no new date.
+
 **Acceptance criteria:**
-- [ ] Two saves a minute apart leave one revision
-- [ ] Two saves eleven minutes apart leave two
-- [ ] A save that changes nothing leaves none
+- [x] Two saves a minute apart leave one revision
+- [x] Two saves eleven minutes apart leave two
+- [x] A save that changes nothing leaves none
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes` (the clock is passed in)
+- [x] Tests pass: `pnpm vitest run src/server/notes` (the clock is passed in)
 
 **Dependencies:** Task 22
 

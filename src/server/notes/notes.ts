@@ -18,6 +18,9 @@ import type {
 
 const WORDS_PER_MINUTE = 220;
 const PUBLISHABLE: PublishableField[] = ["title", "summary", "body"];
+const DRAFT_FIELDS = ["title", "summary", "topic", "project", "body"] as const satisfies ReadonlyArray<keyof DraftFields>;
+/** While a note is being edited, a copy of it is kept at most this often. */
+const COPY_EVERY_MS = 10 * 60 * 1000;
 
 /**
  * The first of base, base-2, base-3… that no note uses and no redirect points
@@ -62,6 +65,60 @@ export async function createNote(
 }
 
 /**
+ * Whether a note's working copy differs from the revision readers are served,
+ * or null for a note that is not public. For queries that left-join the
+ * published revision. The text is compared, not the version, so text that
+ * was changed and then changed back does not count as a change.
+ */
+const differsFromPublished = sql<boolean | null>`case when ${revisions.id} is null then null else
+  (${notes.title}, ${notes.summary}, ${notes.topic}, ${notes.project}, ${notes.body})
+  is distinct from
+  (${revisions.title}, ${revisions.summary}, ${revisions.topic}, ${revisions.project}, ${revisions.body})
+end`;
+
+function noteState(differs: boolean | null): NoteState {
+  if (differs === null) return "draft";
+  return differs ? "changed" : "published";
+}
+
+/** Where a note stands against the text readers see. For use inside the transaction that changed it. */
+async function stateOf(db: Database, id: NoteId): Promise<NoteState> {
+  const [{ differs }] = await db
+    .select({ differs: differsFromPublished })
+    .from(notes)
+    .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
+    .where(eq(notes.id, id));
+  return noteState(differs);
+}
+
+/**
+ * Keep a copy of the text just saved, unless a copy of any kind was kept in
+ * the last ten minutes, or the newest copy already holds this very text.
+ */
+async function keepCopyIfDue(
+  db: Database,
+  saved: { id: NoteId; version: number; fields: DraftFields; now: Date },
+): Promise<void> {
+  const [newest] = await db
+    .select()
+    .from(revisions)
+    .where(eq(revisions.noteId, saved.id))
+    .orderBy(desc(revisions.createdAt))
+    .limit(1);
+  if (newest) {
+    if (saved.now.getTime() - newest.createdAt.getTime() <= COPY_EVERY_MS) return;
+    if (DRAFT_FIELDS.every((field) => newest[field] === saved.fields[field])) return;
+  }
+  await db.insert(revisions).values({
+    noteId: saved.id,
+    reason: "autosave",
+    noteVersion: saved.version,
+    ...saved.fields,
+    createdAt: saved.now,
+  });
+}
+
+/**
  * Store the editor's text, unless the note has moved on since the editor read
  * it. Until a note is first published its address follows its title. After
  * that the address is public, and only changing it on purpose moves it.
@@ -72,14 +129,20 @@ export async function saveDraft(
 ): Promise<SaveResult> {
   return db.transaction(async (tx): Promise<SaveResult> => {
     // Locked, so of two saves made from the same version the second waits and then sees the first.
-    const [note] = await tx
-      .select({ version: notes.version, slug: notes.slug, no: notes.no })
-      .from(notes)
-      .where(eq(notes.id, input.id))
-      .for("update");
+    const [note] = await tx.select().from(notes).where(eq(notes.id, input.id)).for("update");
     if (!note) return { ok: false, reason: "not-found" };
     if (note.version !== input.baseVersion) {
       return { ok: false, reason: "conflict", currentVersion: note.version };
+    }
+    // Typed and deleted again, say. Nothing is written, so the note keeps its place in the list and its history.
+    if (DRAFT_FIELDS.every((field) => note[field] === input.fields[field])) {
+      return {
+        ok: true,
+        version: note.version,
+        savedAt: note.updatedAt,
+        slug: note.slug,
+        state: await stateOf(tx, input.id),
+      };
     }
 
     let slug = note.slug;
@@ -89,17 +152,14 @@ export async function saveDraft(
       slug = await freeSlug(tx, base, input.id);
     }
 
-    const [saved] = await tx
+    const now = input.now ?? new Date();
+    const version = note.version + 1;
+    await tx
       .update(notes)
-      .set({ ...input.fields, slug, version: note.version + 1, updatedAt: input.now ?? new Date() })
-      .where(eq(notes.id, input.id))
-      .returning({ version: notes.version, savedAt: notes.updatedAt });
-    const [{ differs }] = await tx
-      .select({ differs: differsFromPublished })
-      .from(notes)
-      .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
+      .set({ ...input.fields, slug, version, updatedAt: now })
       .where(eq(notes.id, input.id));
-    return { ok: true, ...saved, slug, state: noteState(differs) };
+    await keepCopyIfDue(tx, { id: input.id, version, fields: input.fields, now });
+    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, input.id) };
   });
 }
 
@@ -206,23 +266,6 @@ export async function listPublished(db: Database): Promise<PublishedNote[]> {
 export async function getPublishedBySlug(db: Database, slug: string): Promise<PublishedNote | undefined> {
   const [row] = await publishedRows(db).where(eq(notes.slug, slug));
   return row ? toPublishedNote(row) : undefined;
-}
-
-/**
- * Whether a note's working copy differs from the revision readers are served,
- * or null for a note that is not public. For queries that left-join the
- * published revision. The text is compared, not the version, so text that
- * was changed and then changed back does not count as a change.
- */
-const differsFromPublished = sql<boolean | null>`case when ${revisions.id} is null then null else
-  (${notes.title}, ${notes.summary}, ${notes.topic}, ${notes.project}, ${notes.body})
-  is distinct from
-  (${revisions.title}, ${revisions.summary}, ${revisions.topic}, ${revisions.project}, ${revisions.body})
-end`;
-
-function noteState(differs: boolean | null): NoteState {
-  if (differs === null) return "draft";
-  return differs ? "changed" : "published";
 }
 
 /** Every note, for the studio: drafts included, most recently edited first. */

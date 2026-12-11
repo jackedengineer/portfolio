@@ -232,6 +232,102 @@ describe("the notes repository", async () => {
       expect(afterUnpublishing).toMatchObject({ ok: true, slug: "first-name" });
     });
 
+    describe("the copies kept while editing", () => {
+      const minute = (n: number) => new Date(Date.UTC(2026, 2, 1, 10, n));
+      const kept = (id: NoteId) =>
+        db
+          .select({ reason: revisions.reason, body: revisions.body, noteVersion: revisions.noteVersion, at: revisions.createdAt })
+          .from(revisions)
+          .where(eq(revisions.noteId, id))
+          .orderBy(revisions.createdAt);
+
+      it("keeps a copy of the first text saved", async () => {
+        const note = await createNote(db, {});
+
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+
+        expect(await kept(note.id)).toEqual([{ reason: "autosave", body: "First.", noteVersion: 2, at: minute(0) }]);
+      });
+
+      it("keeps one copy for two saves a minute apart", async () => {
+        const note = await createNote(db, {});
+
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Second." }), now: minute(1) });
+
+        expect((await kept(note.id)).map((copy) => copy.body)).toEqual(["First."]);
+      });
+
+      it("keeps two copies for two saves eleven minutes apart, each holding what was saved then", async () => {
+        const note = await createNote(db, {});
+
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Second." }), now: minute(11) });
+
+        expect(await kept(note.id)).toEqual([
+          { reason: "autosave", body: "First.", noteVersion: 2, at: minute(0) },
+          { reason: "autosave", body: "Second.", noteVersion: 3, at: minute(11) },
+        ]);
+      });
+
+      it("keeps nothing ten minutes after the last copy, and one a moment later", async () => {
+        const note = await createNote(db, {});
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "First." }), now: minute(0) });
+
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "At ten." }), now: minute(10) });
+        expect(await kept(note.id)).toHaveLength(1);
+
+        const justAfter = new Date(minute(10).getTime() + 1);
+        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "Just after." }), now: justAfter });
+        expect(await kept(note.id)).toHaveLength(2);
+      });
+
+      it("writes nothing at all for a save that changes nothing", async () => {
+        const note = await createNote(db, {});
+        const first = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(0) });
+
+        const again = await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields(), now: minute(30) });
+
+        expect(again).toEqual(first);
+        expect(await kept(note.id)).toHaveLength(1);
+        expect(await getNote(db, note.id)).toMatchObject({ version: 2, updatedAt: minute(0) });
+      });
+
+      it("still refuses an unchanged save made from an older version", async () => {
+        const note = await createNote(db, {});
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(0) });
+
+        expect(await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields(), now: minute(1) })).toMatchObject({
+          ok: false,
+          reason: "conflict",
+        });
+      });
+
+      it("does not keep the same text twice in a row", async () => {
+        const note = await createNote(db, {});
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "A." }), now: minute(0) });
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "B." }), now: minute(5) });
+
+        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "A." }), now: minute(20) });
+
+        expect((await kept(note.id)).map((copy) => copy.body)).toEqual(["A."]);
+      });
+
+      it("counts a publish as a copy, so a save soon after it keeps nothing", async () => {
+        const note = await createNote(db, {});
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Ready." }), now: minute(0) });
+        await publishNote(db, { id: note.id, baseVersion: 2, now: minute(20) });
+
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "Edited." }), now: minute(25) });
+        expect((await kept(note.id)).map((copy) => copy.reason)).toEqual(["autosave", "publish"]);
+
+        await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "Edited more." }), now: minute(31) });
+        expect((await kept(note.id)).map((copy) => copy.reason)).toEqual(["autosave", "publish", "autosave"]);
+        // Readers still see what was published.
+        expect((await getPublishedBySlug(db, "a-title"))?.body).toBe("Ready.");
+      });
+    });
+
     it("says where the note now stands against what readers see", async () => {
       const draft = await createNote(db, {});
       const live = await writtenNote("Public");
