@@ -10,7 +10,7 @@ Notes now live in a database, but readers should still get prebuilt pages, and a
 
 ## Decision
 
-Turn on Next.js Cache Components with Partial Prefetching. Every public read goes through a function in `src/server/notes/public.ts` marked `'use cache'` and tagged `notes`. Cached data is refreshed every five minutes and never served when it is more than a day old. Publishing, unpublishing and moving a note call `updateTag("notes")`, and refresh the tag twice more shortly after (ADR-007 says why).
+Turn on Next.js Cache Components with Partial Prefetching. Every public read goes through a function in `src/server/notes/public.ts` marked `'use cache'` and tagged `notes`. Cached data is refreshed every five minutes and never served when it is more than a day old. Publishing, unpublishing and moving a note call `updateTag("notes")`, and refresh the tag once more six seconds later (ADR-007 says why).
 
 One tag covers everything. With tens of notes, finer tags would save nothing and add ways to forget one.
 

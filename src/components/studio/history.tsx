@@ -41,6 +41,8 @@ const NO_COPY: Record<Exclude<RevisionOutcome["status"], "found">, string> = {
 
 type Props = {
   noteId: NoteId;
+  /** A number that goes up when the note is published or unpublished: the list is then out of date, and is read again. */
+  changes: number;
   /**
    * Restore a copy. The label is the copy's date, for telling the owner afterwards which one it was.
    * Resolves to a sentence saying why it could not be done, or null when it was.
@@ -52,9 +54,10 @@ type Props = {
 /**
  * The copies kept of a note: every publish, one every ten minutes of writing,
  * and the text each restore replaced. It is mounted when opened, so the list
- * is read fresh each time.
+ * is read fresh each time, and read again when a publish or an unpublish
+ * changes which copy is public.
  */
-export function History({ noteId, restore, ref }: Props) {
+export function History({ noteId, changes, restore, ref }: Props) {
   const [copies, setCopies] = useState<RevisionSummary[] | null>(null);
   const [shown, setShown] = useState<ShownRevision | null>(null);
   /** What stopped the list, or one copy, from being shown. A list that did not load can be asked for again. */
@@ -76,7 +79,7 @@ export function History({ noteId, restore, ref }: Props) {
     return () => {
       wanted = false;
     };
-  }, [noteId, attempt]);
+  }, [noteId, attempt, changes]);
 
   function tryAgain() {
     setProblem(null);

@@ -21,6 +21,7 @@ import type {
   Revision,
   RevisionSummary,
   SaveResult,
+  Standing,
   UnpublishResult,
 } from "./types";
 
@@ -123,6 +124,11 @@ async function newestCopy(db: Database, id: NoteId) {
   return newest;
 }
 
+/** What a save or a restore reports beside the version: the note as it stands once the text is written. */
+async function standingOf(tx: Database, note: NoteRow, slug: string): Promise<Standing> {
+  return { slug, state: await stateOf(tx, note.id), no: note.no, addressChosen: note.slugChosen };
+}
+
 /**
  * Write new text into a note whose row the caller has locked: the end that a
  * save and a restore share. Until a note is first published its address
@@ -169,8 +175,7 @@ export async function saveDraft(
       the note keeps its place in the list and its history.
     */
     if (sameText(note, input.fields)) {
-      const state = await stateOf(tx, note.id);
-      return { ok: true, version: note.version, savedAt: note.updatedAt, slug: note.slug, state };
+      return { ok: true, version: note.version, savedAt: note.updatedAt, ...(await standingOf(tx, note, note.slug)) };
     }
     if (note.version !== input.baseVersion) {
       return { ok: false, reason: "conflict", currentVersion: note.version };
@@ -189,7 +194,7 @@ export async function saveDraft(
       });
     }
     const { version, slug } = await writeText(tx, note, input.fields, now);
-    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
+    return { ok: true, version, savedAt: now, ...(await standingOf(tx, note, slug)) };
   });
 }
 
@@ -246,8 +251,7 @@ export async function restoreRevision(
       return { ok: false, reason: "conflict", currentVersion: note.version };
     }
     if (sameText(note, copy)) {
-      const state = await stateOf(tx, note.id);
-      return { ok: true, version: note.version, savedAt: note.updatedAt, slug: note.slug, state };
+      return { ok: true, version: note.version, savedAt: note.updatedAt, ...(await standingOf(tx, note, note.slug)) };
     }
 
     const now = input.now ?? new Date();
@@ -262,7 +266,7 @@ export async function restoreRevision(
       });
     }
     const { version, slug } = await writeText(tx, note, textOf(copy), now);
-    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
+    return { ok: true, version, savedAt: now, ...(await standingOf(tx, note, slug)) };
   });
 }
 
@@ -368,8 +372,13 @@ export async function unpublishNote(db: Database, id: NoteId): Promise<Unpublish
  * A note with an entry number has been public at its old address, so that
  * address is kept as a redirect to the note. A redirect names the note, not
  * an address, so a note moved twice sends both old addresses straight to the
- * newest. Moving back to an old address removes the redirect from it, which
- * would otherwise point at itself.
+ * newest.
+ *
+ * Such a note cannot go back to an address it left. The redirect it left there
+ * is permanent, and a browser keeps a permanent redirect for good: sent back
+ * by the site and forward again by its own memory, it would give up with "too
+ * many redirects" and never show the note. A note without a number leaves no
+ * redirects, and moves wherever it likes.
  */
 export async function changeAddress(db: Database, input: { id: NoteId; slug: string }): Promise<AddressResult> {
   return db.transaction(async (tx): Promise<AddressResult> => {
@@ -383,8 +392,7 @@ export async function changeAddress(db: Database, input: { id: NoteId; slug: str
       const [holder] = await tx.select({ id: notes.id }).from(notes).where(eq(notes.slug, slug));
       if (holder) return { ok: false, reason: "taken" };
       const [leads] = await tx.select({ noteId: redirects.noteId }).from(redirects).where(eq(redirects.fromSlug, slug));
-      if (leads && leads.noteId !== note.id) return { ok: false, reason: "taken" };
-      if (leads) await tx.delete(redirects).where(eq(redirects.fromSlug, slug));
+      if (leads) return { ok: false, reason: leads.noteId === note.id ? "left" : "taken" };
       if (note.no !== null) await tx.insert(redirects).values({ fromSlug: note.slug, noteId: note.id });
     }
     await tx.update(notes).set({ slug, slugChosen: true }).where(eq(notes.id, note.id));

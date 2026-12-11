@@ -82,6 +82,7 @@ const NOT_UNPUBLISHED: Record<Exclude<UnpublishOutcome["status"], "unpublished">
 };
 const NOT_MOVED: Record<Exclude<AddressOutcome["status"], "moved">, string> = {
   taken: "Another note has that address, or used to. Choose a different one.",
+  left: "This note used to be at that address, and browsers remember that it moved away. Choose a different one.",
   invalid: "An address needs at least one letter or digit.",
   "not-found": "This note is no longer there, so its address was not changed.",
   "signed-out": "You have been signed out, so the address was not changed. Sign in from another tab, then try again.",
@@ -170,8 +171,9 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const [done, setDone] = useState("");
   const { state, trouble, said, say, stored, store, edit, saveNow, unsaved, version, stop } = useAutosave(note);
   /** The entry number. A note gets one the first time it is published, and from then on it cannot be deleted. */
-  const [no, setNo] = useState(note.no);
-  const [addressChosen, setAddressChosen] = useState(note.addressChosen);
+  const { no, addressChosen } = stored;
+  /** How many times this page has published or unpublished the note. The history is read again after each. */
+  const [publishings, setPublishings] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
   const saveLine = useRef<HTMLParagraphElement>(null);
   const troubleNotice = useRef<HTMLDivElement>(null);
@@ -307,8 +309,8 @@ export function NoteEditor({ note, projects, preview }: Props) {
       return `Nothing was published. A note needs a title, a summary and text, and this one has ${missingListed(outcome.missing)}.`;
     }
     if (outcome.status !== "published") return NOT_PUBLISHED[outcome.status];
-    setNo(outcome.no);
-    store({ state: "published" });
+    store({ state: "published", no: outcome.no });
+    setPublishings((count) => count + 1);
     setDone(`Published as No. ${noteNumber(outcome.no)}. It is on the site now.`);
     return null;
   }
@@ -317,6 +319,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
     const outcome = await unpublishAction({ id: note.id }).catch((): UnpublishOutcome => ({ status: "failed" }));
     if (outcome.status !== "unpublished") return NOT_UNPUBLISHED[outcome.status];
     store({ state: "draft" });
+    setPublishings((count) => count + 1);
     setDone("Unpublished. Readers can no longer see this note. Its text and its number are kept.");
     return null;
   }
@@ -324,8 +327,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
   async function changeAddress(address: string): Promise<string | null> {
     const outcome = await changeAddressAction({ id: note.id, address }).catch((): AddressOutcome => ({ status: "failed" }));
     if (outcome.status !== "moved") return NOT_MOVED[outcome.status];
-    store({ slug: outcome.slug });
-    setAddressChosen(true);
+    store({ slug: outcome.slug, addressChosen: true });
     setDone(
       `The address is now /notes/${outcome.slug}.${no === null ? "" : " The old address sends readers to the new one."}`,
     );
@@ -595,7 +597,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
           <div hidden={side !== "preview"}>
             <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
           </div>
-          {side === "history" && <History ref={historyPanel} noteId={note.id} restore={restore} />}
+          {side === "history" && <History ref={historyPanel} noteId={note.id} changes={publishings} restore={restore} />}
         </div>
       </div>
     </div>

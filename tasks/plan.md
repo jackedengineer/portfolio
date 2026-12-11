@@ -141,9 +141,9 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 4: V1 complete
 
-- [ ] All 19 success criteria hold, or are listed as unverified with the reason
-- [ ] Checks, build and browser tests pass
-- [ ] Review agents have reported and required findings are fixed
+- [x] All 19 success criteria hold, or are listed as unverified with the reason
+- [x] Checks, build and browser tests pass
+- [x] Review agents have reported and required findings are fixed
 - [ ] Pull request 4 is open
 
 ## How the work is run

@@ -194,7 +194,7 @@ function AddressForm({ slug, everPublic, ready, changeAddress }: AddressProps) {
             <p id={`${id}-address-hint`} className="hint">
               Lowercase words joined by hyphens. Anything else you type is tidied into that.{" "}
               {everPublic
-                ? "The old address will send readers to the new one."
+                ? "The old address will send readers to the new one for good, so the note cannot move back to it later."
                 : "Nobody has seen the old address, so it is simply replaced."}
             </p>
           </div>

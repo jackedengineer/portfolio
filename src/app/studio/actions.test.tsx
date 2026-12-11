@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/database";
 import { notes } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
-import { renderMarkdown } from "@/lib/markdown";
+import { RENDER_BUDGET_MS, renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { BODY_LIMIT } from "@/server/notes/limits";
 import {
@@ -17,6 +17,7 @@ import {
   publishNote,
   saveDraft,
 } from "@/server/notes/notes";
+import { PUBLISH_BUDGET_MS } from "@/server/notes/studio-render";
 
 const { Redirected, session, database, cache } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
@@ -32,8 +33,14 @@ const { Redirected, session, database, cache } = vi.hoisted(() => {
     /**
      * The cache tags the actions asked the framework to refresh at once, the
      * work they left for after the response, and the refreshes that work made.
+     * `noLater` stands for a host that cannot run anything after the response.
      */
-    cache: { refreshed: [] as string[], afterwards: [] as (() => Promise<void>)[], refreshedLater: [] as unknown[][] },
+    cache: {
+      refreshed: [] as string[],
+      afterwards: [] as (() => Promise<void>)[],
+      refreshedLater: [] as unknown[][],
+      noLater: false,
+    },
   };
 });
 
@@ -41,7 +48,17 @@ vi.mock("next/cache", () => ({
   updateTag: (tag: string) => cache.refreshed.push(tag),
   revalidateTag: (...args: unknown[]) => cache.refreshedLater.push(args),
 }));
-vi.mock("next/server", () => ({ after: (work: () => Promise<void>) => cache.afterwards.push(work) }));
+vi.mock("next/server", () => ({
+  after: (work: () => Promise<void>) => {
+    if (cache.noLater) throw Object.assign(new Error("after() is not supported here"), { code: "E_NO_AFTER" });
+    cache.afterwards.push(work);
+  },
+}));
+// The real renderer, watched: publishing has to hand it the shorter limit.
+vi.mock("@/lib/markdown", async (original) => {
+  const real = await original<typeof import("@/lib/markdown")>();
+  return { ...real, renderMarkdown: vi.fn(real.renderMarkdown) };
+});
 
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -68,6 +85,7 @@ describe("the studio's actions", async () => {
     cache.refreshed = [];
     cache.afterwards = [];
     cache.refreshedLater = [];
+    cache.noLater = false;
     session.owner = null;
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -140,6 +158,8 @@ describe("the studio's actions", async () => {
         savedAt: expect.any(Date),
         slug: "a-title",
         state: "draft",
+        no: null,
+        addressChosen: false,
       });
       expect(await getNote(db, note.id)).toMatchObject({ body: fields.body, version: 2 });
       expect(logged()).toEqual([expect.objectContaining({ event: "note.save", note: note.id, outcome: "saved" })]);
@@ -406,6 +426,17 @@ describe("the studio's actions", async () => {
         );
       });
 
+      it("draws the note first in half the time a public page allows, so one that passes has room to spare", async () => {
+        const note = await writtenNote("Drawn before it is public.");
+        session.owner = { id: "owner" };
+        vi.mocked(renderMarkdown).mockClear();
+
+        await actions.publishAction({ id: note.id, baseVersion: 1 });
+
+        expect(vi.mocked(renderMarkdown).mock.calls).toEqual([["Drawn before it is public.", { withinMs: PUBLISH_BUDGET_MS }]]);
+        expect(PUBLISH_BUDGET_MS).toBeLessThanOrEqual(RENDER_BUDGET_MS / 2);
+      });
+
       it("says so when the note is gone", async () => {
         session.owner = { id: "owner" };
         expect(await actions.publishAction({ id: gone, baseVersion: 1 })).toEqual({ status: "not-found" });
@@ -422,18 +453,8 @@ describe("the studio's actions", async () => {
       });
     });
 
-    /*
-      A public page that was being rebuilt when the change landed is stored
-      after the refresh, holding the note as it was. Found in the browser tests:
-      a note unpublished at that moment stayed public. So each change refreshes
-      the pages again once any such rebuild has had time to finish.
-    */
-    it.each([
-      ["publishing", (id: string) => actions.publishAction({ id, baseVersion: 2 })],
-      ["unpublishing", (id: string) => actions.unpublishAction({ id })],
-      ["moving", (id: string) => actions.changeAddressAction({ id, address: "elsewhere" })],
-    ])("%s refreshes the public pages again a little later, when a rebuild caught mid-change has finished", async (_name, run) => {
-      // Public, with a change waiting, so that each of the three has something to do.
+    /** Public, with a change waiting, so that publishing, unpublishing and moving each have something to do. */
+    async function publicWithAChange() {
       const note = await writtenNote();
       await publishNote(db, { id: note.id, baseVersion: 1 });
       await saveDraft(db, {
@@ -442,30 +463,59 @@ describe("the studio's actions", async () => {
         fields: { title: TITLE, summary: "A summary.", topic: null, project: null, body: "Changed." },
       });
       session.owner = { id: "owner" };
+      return note;
+    }
+    const CHANGES: [string, (id: string) => Promise<{ status: string }>][] = [
+      ["publishing", (id) => actions.publishAction({ id, baseVersion: 2 })],
+      ["unpublishing", (id) => actions.unpublishAction({ id })],
+      ["moving", (id) => actions.changeAddressAction({ id, address: "elsewhere" })],
+    ];
+
+    /*
+      A public page that was being rebuilt when the change landed is stored
+      after the refresh, holding the note as it was. Found in the browser tests:
+      a note unpublished at that moment stayed public. So each change refreshes
+      the pages once more, when any such rebuild has had time to finish.
+
+      Once, and not sooner: the framework acts on a refresh asked for after the
+      response only when all the work left for then is done. Two were asked for
+      here at first, at two seconds and at six, and only the last was ever sent.
+    */
+    it.each(CHANGES)("%s refreshes the public pages once more, six seconds later", async (_name, run) => {
+      const note = await publicWithAChange();
       vi.useFakeTimers();
       try {
         expect((await run(note.id)).status).toMatch(/^(published|unpublished|moved)$/);
         expect(cache.refreshed).toEqual(["notes"]);
         expect(cache.afterwards).toHaveLength(1);
-        expect(cache.refreshedLater).toEqual([]);
 
         const later = cache.afterwards[0]();
-        await vi.advanceTimersByTimeAsync(1_900);
+        // Later than the four seconds a page's text is allowed to take to draw.
+        await vi.advanceTimersByTimeAsync(RENDER_BUDGET_MS + 1_900);
         expect(cache.refreshedLater).toEqual([]);
         await vi.advanceTimersByTimeAsync(200);
-        expect(cache.refreshedLater).toEqual([["notes", { expire: 0 }]]);
-        // The last one comes after four seconds, the longest a render is allowed to take.
-        await vi.advanceTimersByTimeAsync(2_000);
-        expect(cache.refreshedLater).toHaveLength(1);
-        await vi.advanceTimersByTimeAsync(2_000);
         await later;
-        expect(cache.refreshedLater).toEqual([
-          ["notes", { expire: 0 }],
-          ["notes", { expire: 0 }],
-        ]);
+        expect(cache.refreshedLater).toEqual([["notes", { expire: 0 }]]);
+        expect(vi.getTimerCount()).toBe(0);
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    /*
+      By now the change is stored. An answer of "could not publish" would be
+      untrue, and "could not unpublish, so it is still public" worse.
+    */
+    it.each(CHANGES)("%s still answers with what happened when the later refresh cannot be arranged", async (_name, run) => {
+      const note = await publicWithAChange();
+      cache.noLater = true;
+
+      expect((await run(note.id)).status).toMatch(/^(published|unpublished|moved)$/);
+
+      expect(cache.refreshed).toEqual(["notes"]);
+      expect(logged()).toContainEqual(
+        expect.objectContaining({ event: "notes.refresh", note: note.id, outcome: "failed", code: "E_NO_AFTER" }),
+      );
     });
 
     it("leaves nothing for later when nothing changed for readers", async () => {
@@ -527,6 +577,21 @@ describe("the studio's actions", async () => {
 
         expect(await getNote(db, note.id)).toMatchObject({ slug: "a-title-that-must-not-reach-the-log" });
         expect(cache.refreshed).toEqual([]);
+      });
+
+      it("refuses an address the note itself has left, and refreshes nothing", async () => {
+        const note = await writtenNote();
+        await publishNote(db, { id: note.id, baseVersion: 1 });
+        await changeAddress(db, { id: note.id, slug: "moved-on" });
+        session.owner = { id: "owner" };
+
+        expect(await actions.changeAddressAction({ id: note.id, address: "A title that must not reach the log" })).toEqual({
+          status: "left",
+        });
+
+        expect(await getNote(db, note.id)).toMatchObject({ slug: "moved-on" });
+        expect(cache.refreshed).toEqual([]);
+        expect(logged()).toEqual([expect.objectContaining({ event: "note.address", note: note.id, outcome: "left" })]);
       });
 
       it.each([

@@ -80,7 +80,7 @@ A passkey is tied to the site's address. One made on `localhost` does not work o
 - **Preview** shows the note as readers will see it. **History** lists the copies kept while you wrote (at most one every ten minutes, and one at each publish); any of them can be read and restored.
 - **Publish** puts the saved text on the site and gives the note its entry number. Later edits stay private until you press **Publish changes**.
 - **Unpublish** takes the note off the site. It keeps its text, its history and its number.
-- **Change the address** moves a note. If it has ever been public, the old address redirects to the new one.
+- **Change the address** moves a note. If it has ever been public, the old address redirects to the new one for good, so such a note cannot move back to an address it has left. It can move on to a new one.
 - A draft that was never published can be deleted. A note that has been published can only be unpublished.
 
 A published change shows on the note's page, the home page, the notes list, the feed, the sitemap, `llms.txt` and the Markdown copy within a few seconds, with no deploy.
@@ -128,3 +128,4 @@ Each published note is also served as plain Markdown at `/notes/<address>.md`, a
 - Fill in `email`, `resume` and `lifts` in `content/site.ts`.
 - Do not run `pnpm db:seed` against the live database.
 - After enrolling, remove `STUDIO_SETUP_TOKEN` from the host.
+- On the first deploy, publish a test note, open its page, then unpublish it. Within about ten seconds its address should say "not found" and it should be gone from the home page, the notes list and the feed. This has only been tested on a local server.

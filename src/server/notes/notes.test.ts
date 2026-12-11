@@ -249,14 +249,49 @@ describe("the notes repository", async () => {
       ]);
     });
 
-    it("removes the redirect that would loop when an address is changed back", async () => {
+    /*
+      A browser keeps a permanent redirect for good. One that followed
+      "there" to "and-back" would be sent from "and-back" to "there" by the
+      site and from "there" to "and-back" by its own memory, without end. The
+      browser tests found exactly that, so an address a note has left stays left.
+    */
+    it("refuses to move a note back to an address it left, and changes nothing", async () => {
       const note = await writtenNote("There");
       await publishNote(db, { id: note.id, baseVersion: 1 });
       await changeAddress(db, { id: note.id, slug: "and-back" });
 
-      expect(await changeAddress(db, { id: note.id, slug: "there" })).toEqual({ ok: true, slug: "there" });
+      expect(await changeAddress(db, { id: note.id, slug: "there" })).toEqual({ ok: false, reason: "left" });
 
-      expect(await listRedirects(db)).toEqual([{ from: "and-back", to: "there" }]);
+      expect(await getNote(db, note.id)).toMatchObject({ slug: "and-back" });
+      expect(await listRedirects(db)).toEqual([{ from: "there", to: "and-back" }]);
+      // Somewhere new is still open to it, and both old addresses lead there.
+      expect(await changeAddress(db, { id: note.id, slug: "onwards" })).toEqual({ ok: true, slug: "onwards" });
+      expect((await listRedirects(db)).sort((a, b) => a.from.localeCompare(b.from))).toEqual([
+        { from: "and-back", to: "onwards" },
+        { from: "there", to: "onwards" },
+      ]);
+    });
+
+    it("lets a note that was never published move back: nobody was sent on from its old address", async () => {
+      const note = await writtenNote("Draft");
+      await changeAddress(db, { id: note.id, slug: "elsewhere" });
+
+      expect(await changeAddress(db, { id: note.id, slug: "draft" })).toEqual({ ok: true, slug: "draft" });
+      expect(await redirectRows()).toEqual([]);
+    });
+
+    it("keeps the old address of a note that is not public now, and sends it on once the note is public again", async () => {
+      const note = await writtenNote("Withdrawn first");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await unpublishNote(db, note.id);
+
+      expect(await changeAddress(db, { id: note.id, slug: "moved-while-away" })).toEqual({ ok: true, slug: "moved-while-away" });
+
+      // The note has a number, so readers may hold its first address: the row is written now.
+      expect(await redirectRows()).toEqual([{ from: "withdrawn-first", noteId: note.id }]);
+      expect(await listRedirects(db)).toEqual([]);
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      expect(await listRedirects(db)).toEqual([{ from: "withdrawn-first", to: "moved-while-away" }]);
     });
 
     it("writes no redirect for a note that was never published, whose address nobody has seen", async () => {
@@ -349,7 +384,15 @@ describe("the notes repository", async () => {
         now,
       });
 
-      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title", state: "draft" });
+      expect(result).toEqual({
+        ok: true,
+        version: 2,
+        savedAt: now,
+        slug: "a-title",
+        state: "draft",
+        no: null,
+        addressChosen: false,
+      });
       expect(await getNote(db, note.id)).toMatchObject({
         title: "A title",
         summary: "A summary.",
@@ -359,6 +402,27 @@ describe("the notes repository", async () => {
         version: 2,
         updatedAt: now,
       });
+    });
+
+    /*
+      A second tab learns from its next save what another tab did: that the
+      note now has an entry number, or an address somebody chose. Without
+      these the tab would go on offering to delete a published note.
+    */
+    it("says the note's entry number and whether its address was chosen, as they are now", async () => {
+      const note = await createNote(db, {});
+      const first = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields() });
+      expect(first).toMatchObject({ ok: true, no: null, addressChosen: false });
+
+      await changeAddress(db, { id: note.id, slug: "chosen" });
+      const published = await publishNote(db, { id: note.id, baseVersion: 2 });
+      if (!published.ok) throw new Error("The note was not published");
+
+      const edited = await saveDraft(db, { id: note.id, baseVersion: 2, fields: fields({ body: "More text." }) });
+      expect(edited).toMatchObject({ ok: true, slug: "chosen", state: "changed", no: published.no, addressChosen: true });
+      // A save that changes nothing answers the same way.
+      const again = await saveDraft(db, { id: note.id, baseVersion: 3, fields: fields({ body: "More text." }) });
+      expect(again).toMatchObject({ ok: true, version: 3, no: published.no, addressChosen: true });
     });
 
     it("refuses a save made from an older version and leaves the stored text alone", async () => {
@@ -731,7 +795,7 @@ describe("the notes repository", async () => {
 
         const result = await restoreRevision(db, { id, revisionId: oldest.id, baseVersion: 4, now: minute(30) });
 
-        expect(result).toEqual({ ok: true, version: 5, savedAt: minute(30), slug: "a-title", state: "changed" });
+        expect(result).toMatchObject({ ok: true, version: 5, savedAt: minute(30), slug: "a-title", state: "changed" });
         expect(await getNote(db, id)).toMatchObject({ body: "First.", version: 5, updatedAt: minute(30) });
         const [newest] = await listRevisions(db, id);
         expect(newest).toMatchObject({ reason: "restore", at: minute(30) });
@@ -781,7 +845,7 @@ describe("the notes repository", async () => {
 
         const result = await restoreRevision(db, { id, revisionId: published.id, baseVersion: 5, now: minute(30) });
 
-        expect(result).toEqual({ ok: true, version: 5, savedAt: minute(22), slug: "a-title", state: "published" });
+        expect(result).toMatchObject({ ok: true, version: 5, savedAt: minute(22), slug: "a-title", state: "published" });
         expect(await listRevisions(db, id)).toHaveLength(2);
       });
 

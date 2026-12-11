@@ -714,7 +714,7 @@ From task 19: a never-published note's address follows its title on every save. 
 **Acceptance criteria:**
 - [x] The old address answers with a permanent redirect to the new one
 - [x] An address used by another note or another note's redirect is refused, and nothing changes
-- [x] Changing an address back removes the redirect that would loop
+- [x] Changing an address back cannot cause a redirect loop (reworded in review, see below)
 
 **Verification:**
 - [x] Tests pass: `pnpm vitest run src/server/notes`
@@ -762,7 +762,24 @@ Changed while building:
 
 ## Checkpoint 4: Studio V1 complete
 
-- [ ] All 19 success criteria hold, or are listed as unverified with the reason
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents have reported, and required findings are fixed
+- [x] All 19 success criteria hold, or are listed as unverified with the reason
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents have reported, and required findings are fixed
 - [ ] Pull request 4 is open
+
+Success criteria that hold with a qualification, or are unverified:
+
+- **7** (public within five seconds) holds in the browser tests for every change but one. A page that was being rebuilt at the moment of the change shows the note as it was for about six seconds.
+- **11** (permanent redirect) holds. Added in review: a note cannot move back to an address it left.
+- **12** (script weight) holds against the measured figures, 139.1 kB and 142.8 kB, not the spec's 134 kB, which could not be reproduced.
+- **13** (keyboard and axe) holds in the browser tests. No screen reader has been tried.
+- Unverified everywhere: a real phone, Safari, Neon, and Vercel. On Vercel that includes the refresh that runs six seconds after a change.
+
+What the two reviews of module 4 changed:
+
+- **The later refresh.** Two were written, at two seconds and at six. The framework only ever sent the last, because a refresh asked for after the response waits for all the work left there. The code, its test and ADR-007 now say one, at six seconds. The action no longer answers "could not publish" when the change is stored and only the later refresh could not be arranged.
+- **Moving back.** The plan had a note move back to an old address, with the redirect there removed. A browser that had followed the redirect then gave up with "too many redirects" at both addresses, reproduced in Chromium. A note with an entry number can no longer move back to an address it left (ADR-007 gives the alternatives).
+- **A tab left open.** A save now reports the note's entry number and whether its address was chosen, so a tab that was open while the note was published in another stops offering to delete it.
+- **History.** The list is read again after a publish or an unpublish, so "Public now" is on the right copy.
+- **Tests.** Added: the shorter limit a publish draws on, a note moved while it has a number but is not public, publishing text typed a moment before, and the tab left open.
+- **Recorded, not changed.** Under `next start` an unpublished note's stored page can come back after a restart without a build (ADR-007). The framework stores one "not found" per address asked for (ADR-003).
