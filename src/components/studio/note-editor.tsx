@@ -259,7 +259,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
               onChange={(event) => change({ title: event.target.value })}
             />
             <p id={`${id}-address`} className="hint">
-              Address: <span className="font-mono break-all text-ink">/notes/{stored.slug}</span>.
+              Address: <span className="font-mono wrap-anywhere text-ink">/notes/{stored.slug}</span>.
               {note.no === null && <> It follows the title until the note is first published.</>}
             </p>
           </div>

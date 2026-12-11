@@ -1,5 +1,6 @@
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 
+import { accessibilityProblems } from "./axe";
 import { DRAFT_TITLE, E2E_SETUP_TOKEN, OWNER_STATE } from "./data";
 
 /*
@@ -59,6 +60,17 @@ test("a wrong setup token is refused", async () => {
   // Scoped to the page's own content: the framework keeps an alert region of its own for announcing navigation.
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("That setup token was not accepted.");
   await expect(page).toHaveURL(/\/studio\/setup$/);
+
+  // The only moment the setup form can be checked: once a passkey exists, the page no longer shows it.
+  for (const width of [320, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await accessibilityProblems(page), `at ${width} pixels`).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      `sideways scroll at ${width} pixels`,
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test("the right setup token enrols a passkey and opens the studio", async () => {

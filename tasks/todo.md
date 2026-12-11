@@ -609,13 +609,20 @@ Decided while building: the copy holds the text just saved. A copy of any kind c
 **Description:** Add `@axe-core/playwright`. Check the sign-in, setup, list and editor pages with axe, the keyboard and four screen widths, and fix what is found.
 
 **Acceptance criteria:**
-- [ ] axe reports no serious or critical violation on the four pages
-- [ ] Every control is reachable and usable from the keyboard, with a visible focus mark
-- [ ] The pages hold together at 320, 768, 1024 and 1440 pixels
+- [x] axe reports no serious or critical violation on the four pages
+- [x] Every control is reachable and usable from the keyboard, with a visible focus mark
+- [x] The pages hold together at 320, 768, 1024 and 1440 pixels
 
 **Verification:**
-- [ ] `pnpm test:e2e` (an accessibility test per page)
-- [ ] Manual check: screenshots at the four widths
+- [x] `pnpm test:e2e` (an accessibility test per page)
+- [x] Manual check: screenshots at the four widths
+
+**Found while building:**
+- axe reports nothing, at any impact, on the sign-in page, the setup page (closed, and open with a refused token), the list, and the editor while writing, previewing, reading history and showing a save problem, at 320, 768, 1024 and 1440 pixels. A test puts a fault into a page to prove the check can find one.
+- axe cannot judge the contrast of text over the page's grid, because the grid is a background image. `src/styles/theme.test.ts` checks every text colour against every surface by calculation.
+- Every control is a Tab stop, in reading order, with a focus mark. The text editor draws its mark on its frame.
+- One change came out of the screenshots: at 320 pixels a note's address broke in the middle of a word. It now breaks at a hyphen where it can.
+- Not checked: a real phone, Safari, and any screen reader.
 
 **Dependencies:** Task 24b
 
