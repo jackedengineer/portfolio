@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { saveDraftAction } from "@/app/studio/actions";
 import type { NoteId } from "@/db/ids";
-import type { DraftFields, NoteState, SaveOutcome } from "@/server/notes/types";
+import type { DraftFields, SaveOutcome, Standing } from "@/server/notes/types";
 
 import { type Autosave, createAutosave, type SaveState } from "./autosave";
 import type { SaveTrouble } from "./save-status";
@@ -51,18 +51,25 @@ function withLeaveQuestion(create: (onState: (state: SaveState) => void) => Auto
 }
 
 /**
- * Autosave for one note, as React state. The note's address and state come back with each save.
+ * Autosave for one note, as React state. Where the note stands comes back
+ * with each save: its address, its state, its entry number and whether its
+ * address was chosen. Another tab may have changed any of them.
  *
  * `trouble` is a save that was not stored. It stands through every retry until
  * a save gets through, so its notice is said once and does not come and go.
  * `said` is for a screen reader only: the answer owed to someone who asked for
  * a save, or who was told of a problem that is now over.
  */
-export function useAutosave(note: { id: NoteId; version: number; slug: string; state: NoteState }) {
+export function useAutosave(note: { id: NoteId; version: number } & Standing) {
   const [state, setState] = useState<SaveState>({ phase: "saved", at: null });
   const [trouble, setTrouble] = useState<SaveTrouble | null>(null);
   const [said, say] = useState("");
-  const [stored, setStored] = useState({ slug: note.slug, state: note.state });
+  const [stored, setStored] = useState<Standing>({
+    slug: note.slug,
+    state: note.state,
+    no: note.no,
+    addressChosen: note.addressChosen,
+  });
   const autosave = useRef<Autosave<DraftFields> | null>(null);
   // Only the version the page was loaded with matters. Later versions come back from the saves.
   const loadedVersion = useRef(note.version);
@@ -93,7 +100,7 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string; s
             owed = false;
           }
         },
-        onSaved: ({ slug, state }) => setStored({ slug, state }),
+        onSaved: ({ slug, state, no, addressChosen }) => setStored({ slug, state, no, addressChosen }),
       });
     }));
     return () => {
@@ -108,6 +115,8 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string; s
     said,
     say,
     stored,
+    /** For what changes where the note stands without a save: publishing, unpublishing, moving. */
+    store: useCallback((change: Partial<Standing>) => setStored((now) => ({ ...now, ...change })), []),
     edit: useCallback((fields: DraftFields) => autosave.current?.edit(fields), []),
     saveNow: useCallback(async () => autosave.current?.saveNow(), []),
     unsaved: useCallback(() => autosave.current?.unsaved() ?? false, []),

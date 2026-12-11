@@ -663,14 +663,16 @@ For module 4: publishing must render the note within a stricter limit than the p
 
 From the module 1 review: the browser test must visit a draft's address before publishing it, because the framework stores that "not found" answer. Publishing text that has not changed must not add a revision or move the updated date.
 
+From the module 3 review: before a note is published it is drawn on half the time a public page allows, and refused if the renderer gives up. The editor saves first and publishes the version it holds.
+
 **Acceptance criteria:**
-- [ ] Within five seconds of publishing, the note page, the notes index, the home page, the feed, the sitemap, `llms.txt` and the `.md` copy show the note
-- [ ] Editing a published note leaves all of those unchanged, and the studio says there are unpublished changes
-- [ ] Publishing again updates them and keeps the entry number
+- [x] Within five seconds of publishing, the note page, the notes index, the home page, the feed, the sitemap, `llms.txt` and the `.md` copy show the note
+- [x] Editing a published note leaves all of those unchanged, and the studio says there are unpublished changes
+- [x] Publishing again updates them and keeps the entry number
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 25
 
@@ -686,13 +688,13 @@ From the module 1 review: the browser test must visit a draft's address before p
 **Description:** Add the action that takes a note off the public site.
 
 **Acceptance criteria:**
-- [ ] Within five seconds the note's address returns "not found" and it is gone from every public list
-- [ ] The note keeps its entry number and gets it back when published again
-- [ ] The action asks for confirmation and refuses when signed out
+- [x] Within five seconds the note's address returns "not found" and it is gone from every public list
+- [x] The note keeps its entry number and gets it back when published again
+- [x] The action asks for confirmation and refuses when signed out
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 26
 
@@ -710,13 +712,13 @@ From the module 1 review: the browser test must visit a draft's address before p
 From task 19: a never-published note's address follows its title on every save. This task lets the owner choose an address, so it adds a flag on the note that stops a chosen address from following the title. For a note with no entry number, the change writes no redirect.
 
 **Acceptance criteria:**
-- [ ] The old address answers with a permanent redirect to the new one
-- [ ] An address used by another note or another note's redirect is refused, and nothing changes
-- [ ] Changing an address back removes the redirect that would loop
+- [x] The old address answers with a permanent redirect to the new one
+- [x] An address used by another note or another note's redirect is refused, and nothing changes
+- [x] Changing an address back cannot cause a redirect loop (reworded in review, see below)
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 27
 
@@ -729,20 +731,26 @@ From task 19: a never-published note's address follows its title on every save. 
 
 ## Checkpoint 4a: after tasks 26 to 28
 
-- [ ] Success criteria 7, 9 and 11 hold in the browser tests
+- [x] Success criteria 7, 9 and 11 hold in the browser tests
 
 ## Task 29: Release checks and setup instructions
 
 **Description:** Add the script-weight check, triage the dependency audit, and write the setup instructions.
 
+Changed while building:
+
+- The check is a browser test, `e2e/script-weight.spec.ts`, and not a script. CI already runs the browser tests, so the workflow file did not need to change. It also fails if any of the editor's code reaches a public page.
+- The spec's figure of 134 kB could not be reproduced. Measured as a browser loads the page, the site before the studio (commit 1c95fea on `main`) loaded 139.1 kB on the home page and 142.8 kB on the notes pages. Now they load 139.7 kB and 143.4 kB: 0.6 kB more. The limit is each page's earlier figure plus 2 kB.
+- The audit reports one moderate finding and nothing higher. ADR-007 explains it.
+
 **Acceptance criteria:**
-- [ ] A check fails when a public page loads more than 2 kB above today's 134 kB of script, and passes now
-- [ ] `pnpm audit --prod` shows no high or critical finding that is not explained in `docs/decisions/`
-- [ ] The README covers the environment variables, migrating, seeding, enrolling a passkey and resetting
+- [x] A check fails when a public page loads more than 2 kB above what it loaded before the studio, and passes now
+- [x] `pnpm audit --prod` shows no high or critical finding that is not explained in `docs/decisions/`
+- [x] The README covers the environment variables, migrating, seeding, enrolling a passkey and resetting
 
 **Verification:**
-- [ ] `node scripts/measure-public-js.mjs` against the built site
-- [ ] `pnpm audit --prod`
+- [x] `pnpm test:e2e script-weight` against the built site
+- [x] `pnpm audit --prod`
 
 **Dependencies:** Task 28
 
@@ -754,7 +762,24 @@ From task 19: a never-published note's address follows its title on every save. 
 
 ## Checkpoint 4: Studio V1 complete
 
-- [ ] All 19 success criteria hold, or are listed as unverified with the reason
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents have reported, and required findings are fixed
-- [ ] Pull request 4 is open
+- [x] All 19 success criteria hold, or are listed as unverified with the reason
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents have reported, and required findings are fixed
+- [x] Pull request 4 is open (number 5 on GitHub)
+
+Success criteria that hold with a qualification, or are unverified:
+
+- **7** (public within five seconds) holds in the browser tests for every change but one. A page that was being rebuilt at the moment of the change shows the note as it was for about six seconds.
+- **11** (permanent redirect) holds. Added in review: a note cannot move back to an address it left.
+- **12** (script weight) holds against the measured figures, 139.1 kB and 142.8 kB, not the spec's 134 kB, which could not be reproduced.
+- **13** (keyboard and axe) holds in the browser tests. No screen reader has been tried.
+- Unverified everywhere: a real phone, Safari, Neon, and Vercel. On Vercel that includes the refresh that runs six seconds after a change.
+
+What the two reviews of module 4 changed:
+
+- **The later refresh.** Two were written, at two seconds and at six. The framework only ever sent the last, because a refresh asked for after the response waits for all the work left there. The code, its test and ADR-007 now say one, at six seconds. The action no longer answers "could not publish" when the change is stored and only the later refresh could not be arranged.
+- **Moving back.** The plan had a note move back to an old address, with the redirect there removed. A browser that had followed the redirect then gave up with "too many redirects" at both addresses, reproduced in Chromium. A note with an entry number can no longer move back to an address it left (ADR-007 gives the alternatives).
+- **A tab left open.** A save now reports the note's entry number and whether its address was chosen, so a tab that was open while the note was published in another stops offering to delete it.
+- **History.** The list is read again after a publish or an unpublish, so "Public now" is on the right copy.
+- **Tests.** Added: the shorter limit a publish draws on, a note moved while it has a number but is not public, publishing text typed a moment before, and the tab left open.
+- **Recorded, not changed.** Under `next start` an unpublished note's stored page can come back after a restart without a build (ADR-007). The framework stores one "not found" per address asked for (ADR-003).

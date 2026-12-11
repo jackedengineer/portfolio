@@ -4,7 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import { connect } from "@/db/connect";
 import type { NoteId } from "@/db/ids";
 import { notes } from "@/db/schema";
-import { createNote, deleteNote, getNote, publishNote, saveDraft } from "@/server/notes/notes";
+import { changeAddress, createNote, deleteNote, getNote, publishNote, saveDraft } from "@/server/notes/notes";
 
 /*
   These need real connections racing each other, which the in-memory test
@@ -97,5 +97,33 @@ test("a draft deleted and published at the same moment ends up one or the other,
       expect(published).toEqual({ ok: false, reason: "not-found" });
       expect(stored).toBeUndefined();
     }
+  }
+});
+
+test("of two notes asking for one address at the same moment, exactly one gets it", async () => {
+  for (let round = 0; round < 8; round += 1) {
+    const pair = await Promise.all(["a", "b"].map((side) => createNote(db, { title: `Racing address ${round} ${side}` })));
+    created.push(...pair.map((note) => note.id));
+
+    const results = await Promise.all(pair.map((note) => changeAddress(db, { id: note.id, slug: `racing-wanted-${round}` })));
+
+    expect(results.map((result) => (result.ok ? "moved" : result.reason)).sort(), `round ${round}`).toEqual(["moved", "taken"]);
+  }
+});
+
+test("a save and a change of address made at the same moment both go through", async () => {
+  // Both take the note's row and the address lock. Taken in opposite orders they would deadlock, and one would fail.
+  for (let round = 0; round < 12; round += 1) {
+    const note = await createNote(db, { title: `Racing move ${round}` });
+    created.push(note.id);
+
+    const [saved, moved] = await Promise.all([
+      saveDraft(db, { id: note.id, baseVersion: 1, fields: text(`Racing move renamed ${round}`, "Text.") }),
+      changeAddress(db, { id: note.id, slug: `racing-moved-${round}` }),
+    ]);
+
+    expect([saved.ok, moved.ok], `round ${round}`).toEqual([true, true]);
+    // Whichever came first, the chosen address is the one that stays.
+    expect(await getNote(db, note.id)).toMatchObject({ slug: `racing-moved-${round}`, addressChosen: true });
   }
 });

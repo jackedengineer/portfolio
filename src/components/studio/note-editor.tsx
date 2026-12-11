@@ -15,14 +15,32 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { deleteNoteAction, restoreRevisionAction } from "@/app/studio/actions";
+import {
+  changeAddressAction,
+  deleteNoteAction,
+  publishAction,
+  restoreRevisionAction,
+  unpublishAction,
+} from "@/app/studio/actions";
 import type { NoteId, RevisionId } from "@/db/ids";
+import { noteNumber } from "@/lib/note-format";
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/limits";
-import type { DeleteOutcome, DraftFields, EditableNote, RestoreOutcome, StudioRender } from "@/server/notes/types";
+import type {
+  AddressOutcome,
+  DeleteOutcome,
+  DraftFields,
+  EditableNote,
+  PublishableField,
+  PublishOutcome,
+  RestoreOutcome,
+  StudioRender,
+  UnpublishOutcome,
+} from "@/server/notes/types";
 
 import { History } from "./history";
 import { StateChip } from "./note-list";
 import { Preview } from "./preview";
+import { PublishBar } from "./publish-bar";
 import { SaveProblem, SaveStatus } from "./save-status";
 import { useAutosave } from "./use-autosave";
 
@@ -45,6 +63,38 @@ const NOT_DELETED: Record<Exclude<DeleteOutcome["status"], "deleted" | "not-foun
   invalid: "The site could not delete this note. Reload the page and try again.",
   failed: "The site could not delete this note. Try again in a moment.",
 };
+
+const NOT_SAVED_FIRST = "Wait until the top of the page says Saved, then try again.";
+const NOT_PUBLISHED: Record<Exclude<PublishOutcome["status"], "published" | "incomplete">, string> = {
+  "too-heavy":
+    "Nothing was published. The site gave up on drawing this text: it takes too long, or it is nested too deep. The preview shows the same problem.",
+  conflict: "The stored note is newer than this page, so nothing was published. Reload the page to see its newest text.",
+  "not-found": "This note is no longer there, so nothing was published.",
+  "signed-out": "You have been signed out, so nothing was published. Sign in from another tab, then try again.",
+  invalid: "The site could not publish this note. Reload the page and try again.",
+  failed: "The site could not publish this note. Try again in a moment.",
+};
+const NOT_UNPUBLISHED: Record<Exclude<UnpublishOutcome["status"], "unpublished">, string> = {
+  "not-found": "This note is no longer there.",
+  "signed-out": "You have been signed out, so the note is still public. Sign in from another tab, then try again.",
+  invalid: "The site could not unpublish this note. Reload the page and try again.",
+  failed: "The site could not unpublish this note, so it is still public. Try again in a moment.",
+};
+const NOT_MOVED: Record<Exclude<AddressOutcome["status"], "moved">, string> = {
+  taken: "Another note has that address, or used to. Choose a different one.",
+  left: "This note used to be at that address, and browsers remember that it moved away. Choose a different one.",
+  invalid: "An address needs at least one letter or digit.",
+  "not-found": "This note is no longer there, so its address was not changed.",
+  "signed-out": "You have been signed out, so the address was not changed. Sign in from another tab, then try again.",
+  failed: "The site could not change the address. Try again in a moment.",
+};
+const FIELD_NAME: Record<PublishableField, string> = { title: "title", summary: "summary", body: "text" };
+
+/** "no title", "no title and no summary", "no title, no summary and no text". */
+function missingListed(fields: PublishableField[]): string {
+  const names = fields.map((field) => `no ${FIELD_NAME[field]}`);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 const noSubscription = () => () => {};
 
@@ -119,7 +169,11 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const [side, setSide] = useState<"preview" | "history">("preview");
   /** Good news that is worth a line on the page: a restore that worked. */
   const [done, setDone] = useState("");
-  const { state, trouble, said, say, stored, edit, saveNow, unsaved, version, stop } = useAutosave(note);
+  const { state, trouble, said, say, stored, store, edit, saveNow, unsaved, version, stop } = useAutosave(note);
+  /** The entry number. A note gets one the first time it is published, and from then on it cannot be deleted. */
+  const { no, addressChosen } = stored;
+  /** How many times this page has published or unpublished the note. The history is read again after each. */
+  const [publishings, setPublishings] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
   const saveLine = useRef<HTMLParagraphElement>(null);
   const troubleNotice = useRef<HTMLDivElement>(null);
@@ -244,6 +298,42 @@ export function NoteEditor({ note, projects, preview }: Props) {
     return null;
   }
 
+  async function publish(): Promise<string | null> {
+    // Publishing names the version it makes public, so what was typed has to be stored first.
+    await saveNow();
+    if (unsaved()) return `This note has text that is not saved, so nothing was published. ${NOT_SAVED_FIRST}`;
+    const outcome = await publishAction({ id: note.id, baseVersion: version() }).catch(
+      (): PublishOutcome => ({ status: "failed" }),
+    );
+    if (outcome.status === "incomplete") {
+      return `Nothing was published. A note needs a title, a summary and text, and this one has ${missingListed(outcome.missing)}.`;
+    }
+    if (outcome.status !== "published") return NOT_PUBLISHED[outcome.status];
+    store({ state: "published", no: outcome.no });
+    setPublishings((count) => count + 1);
+    setDone(`Published as No. ${noteNumber(outcome.no)}. It is on the site now.`);
+    return null;
+  }
+
+  async function unpublish(): Promise<string | null> {
+    const outcome = await unpublishAction({ id: note.id }).catch((): UnpublishOutcome => ({ status: "failed" }));
+    if (outcome.status !== "unpublished") return NOT_UNPUBLISHED[outcome.status];
+    store({ state: "draft" });
+    setPublishings((count) => count + 1);
+    setDone("Unpublished. Readers can no longer see this note. Its text and its number are kept.");
+    return null;
+  }
+
+  async function changeAddress(address: string): Promise<string | null> {
+    const outcome = await changeAddressAction({ id: note.id, address }).catch((): AddressOutcome => ({ status: "failed" }));
+    if (outcome.status !== "moved") return NOT_MOVED[outcome.status];
+    store({ slug: outcome.slug, addressChosen: true });
+    setDone(
+      `The address is now /notes/${outcome.slug}.${no === null ? "" : " The old address sends readers to the new one."}`,
+    );
+    return null;
+  }
+
   /*
     The question is the page's own and not the browser's "OK / Cancel". Tab
     leaves the editor, and the next stop is the delete button, so someone who
@@ -298,6 +388,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
   }
 
   const tooLong = fields.body.length > BODY_LIMIT;
+  const followsTitle = no === null && !addressChosen;
   /*
     What stands in the editor's place until its script arrives: the same text,
     to read. Plain text and not a field, so there is never a second control
@@ -351,6 +442,16 @@ export function NoteEditor({ note, projects, preview }: Props) {
         />
       </div>
 
+      <PublishBar
+        state={stored.state}
+        no={no}
+        slug={stored.slug}
+        ready={hydrated}
+        publish={publish}
+        unpublish={unpublish}
+        changeAddress={changeAddress}
+      />
+
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2 lg:items-start">
         <div className={`flex min-w-0 flex-col gap-6 ${half === "write" ? "" : "max-lg:hidden"}`}>
           <div className="field">
@@ -362,13 +463,14 @@ export function NoteEditor({ note, projects, preview }: Props) {
               maxLength={TITLE_LIMIT}
               readOnly={!hydrated}
               autoComplete="off"
-              aria-describedby={`${id}-address`}
+              aria-describedby={followsTitle ? `${id}-address` : undefined}
               onChange={(event) => change({ title: event.target.value })}
             />
-            <p id={`${id}-address`} className="hint">
-              Address: <span className="font-mono wrap-anywhere text-ink">/notes/{stored.slug}</span>.
-              {note.no === null && <> It follows the title until the note is first published.</>}
-            </p>
+            {followsTitle && (
+              <p id={`${id}-address`} className="hint">
+                The note&rsquo;s address follows the title until the note is first published, or until you choose one.
+              </p>
+            )}
           </div>
 
           <div className="field">
@@ -444,7 +546,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
             )}
           </div>
 
-          {note.no === null && (
+          {no === null && (
             <div className="mt-6 flex flex-col items-start gap-3 border-t-[length:var(--rule-light)] border-ink pt-6">
               <button
                 type="button"
@@ -495,7 +597,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
           <div hidden={side !== "preview"}>
             <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
           </div>
-          {side === "history" && <History ref={historyPanel} noteId={note.id} restore={restore} />}
+          {side === "history" && <History ref={historyPanel} noteId={note.id} changes={publishings} restore={restore} />}
         </div>
       </div>
     </div>

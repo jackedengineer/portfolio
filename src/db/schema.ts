@@ -28,6 +28,8 @@ export const notes = pgTable(
   {
     id: uuid("id").$type<NoteId>().primaryKey().defaultRandom(),
     slug: text("slug").notNull().unique(),
+    /** True once the owner has picked the address. Until then, and until first publish, it follows the title. */
+    slugChosen: boolean("slug_chosen").notNull().default(false),
     title: text("title").notNull().default(""),
     summary: text("summary").notNull().default(""),
     topic: text("topic"),

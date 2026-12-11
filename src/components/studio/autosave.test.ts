@@ -13,6 +13,8 @@ const saved = (version: number): SaveOutcome => ({
   savedAt: at,
   slug: "a-note",
   state: "draft",
+  no: null,
+  addressChosen: false,
 });
 
 /** A save the test finishes by hand, to stand for a request that is still on its way. */
