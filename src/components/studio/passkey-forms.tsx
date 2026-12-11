@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 
 import { authClient } from "./auth-client";
+import { tellOtherTabsSignedOut } from "./session-signal";
 
 type Attempt = { kind: "idle" } | { kind: "waiting" } | { kind: "failed"; message: string };
 type Failure = { message?: string; status: number; code?: string };
@@ -156,7 +157,10 @@ export function SignOutButton() {
     included, hidden in the document, and Back could show one again.
     https://nextjs.org/docs/app/guides/preserving-ui-state#state-and-authentication
   */
-  const { attempt, waiting, run } = useAttempt(() => window.location.reload());
+  const { attempt, waiting, run } = useAttempt(() => {
+    tellOtherTabsSignedOut();
+    window.location.reload();
+  });
 
   return (
     <span className="flex flex-wrap items-center gap-x-4">

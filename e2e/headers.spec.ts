@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { OWNER_STATE } from "./data";
+import { DRAFT_TITLE, OWNER_STATE } from "./data";
 
 const PATHS = ["/", "/notes", "/notes/a-like-is-a-pull-request", "/notes/a-like-is-a-pull-request.md", "/feed.xml", "/studio/sign-in", "/api/auth/get-session", "/no-such-page"];
 
@@ -44,5 +44,18 @@ test.describe("under the script policy", () => {
     await expect(page.getByRole("button", { name: /Copied|Couldn't copy/ }).first()).toBeVisible();
 
     expect(violations).toEqual([]);
+  });
+
+  test("a signed-in studio page may not be stored by the browser or anything between", async ({ page, request }) => {
+    await page.goto("/studio");
+    await page.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
+    await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
+
+    // The list and a draft with unpublished text, asked for with the owner's cookie.
+    for (const path of ["/studio", new URL(page.url()).pathname]) {
+      const response = await request.get(path);
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()["cache-control"], path).toContain("no-store");
+    }
   });
 });

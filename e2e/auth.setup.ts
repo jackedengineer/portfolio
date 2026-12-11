@@ -121,8 +121,20 @@ test("signing out ends the session on the server, not just in this browser", asy
   await page.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
   await page.getByRole("link", { name: "All notes" }).click();
+
+  // A second tab is open on the same draft, with its text on screen.
+  const otherTab = await page.context().newPage();
+  await otherTab.goto("/studio");
+  await otherTab.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
+  await expect(otherTab.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
+
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
+
+  // Signing out in one tab takes the draft off the screen in the other.
+  await expect(otherTab).toHaveURL(/\/studio\/sign-in$/);
+  await expect(otherTab.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+  await otherTab.close();
 
   // The framework keeps pages that were left. Signing out has to drop them, so Back cannot show one again.
   await page.goBack();
