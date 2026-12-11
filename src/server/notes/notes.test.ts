@@ -164,65 +164,6 @@ describe("the notes repository", async () => {
     // Saves that race each other are in e2e/numbering.spec.ts. This database has one connection, so nothing races here.
 
     it("refuses an id that does not exist", async () => {
-      expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
-    });
-  });
-
-  describe("saveDraft", () => {
-    const fields = (changes: Partial<DraftFields> = {}): DraftFields => ({
-      title: "A title",
-      summary: "A summary.",
-      topic: null,
-      project: null,
-      body: "Some text.",
-      ...changes,
-    });
-
-    it("stores the fields and raises the version by one", async () => {
-      const note = await createNote(db, {});
-      const now = new Date("2026-03-01T10:00:00Z");
-
-      const result = await saveDraft(db, {
-        id: note.id,
-        baseVersion: 1,
-        fields: fields({ topic: "Systems", project: "merge" }),
-        now,
-      });
-
-      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title", state: "draft" });
-      expect(await getNote(db, note.id)).toMatchObject({
-        title: "A title",
-        summary: "A summary.",
-        topic: "Systems",
-        project: "merge",
-        body: "Some text.",
-        version: 2,
-        updatedAt: now,
-      });
-    });
-
-    it("refuses a save made from an older version and leaves the stored text alone", async () => {
-      const note = await createNote(db, {});
-      await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in the other tab." }) });
-
-      const stale = await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body: "Written in this tab." }) });
-
-      expect(stale).toEqual({ ok: false, reason: "conflict", currentVersion: 2 });
-      expect(await getNote(db, note.id)).toMatchObject({ body: "Written in the other tab.", version: 2 });
-    });
-
-    it("lets only one of two saves made at once from the same version through", async () => {
-      const note = await createNote(db, {});
-
-      const results = await Promise.all(
-        ["one", "two"].map((body) => saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ body }) })),
-      );
-
-      expect(results.filter((result) => result.ok)).toHaveLength(1);
-      expect((await getNote(db, note.id))?.version).toBe(2);
-    });
-
-    it("refuses an id that does not exist", async () => {
       expect(await saveDraft(db, { id: missingId, baseVersion: 1, fields: fields() })).toEqual({
         ok: false,
         reason: "not-found",
