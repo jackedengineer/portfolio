@@ -5,13 +5,14 @@ import { securityHeaders } from "./security-headers";
 const asMap = (production: boolean) => new Map(securityHeaders({ production }).map((h) => [h.key, h.value]));
 
 describe("securityHeaders", () => {
-  it("always sends the four basic headers", () => {
+  it("always sends the five basic headers", () => {
     for (const production of [true, false]) {
       const headers = asMap(production);
       expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
       expect(headers.get("X-Frame-Options")).toBe("DENY");
       expect(headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
       expect(headers.get("Permissions-Policy")).toBe("camera=(), microphone=(), geolocation=()");
+      expect(headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
     }
   });
 

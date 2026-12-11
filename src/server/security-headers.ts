@@ -35,6 +35,8 @@ export function securityHeaders(options: { production: boolean }): Header[] {
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "X-Frame-Options", value: "DENY" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    // A page this site opens, or that opens this site, gets no handle on its window.
+    { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
     // Browsers ignore this over plain http, so it is harmless on localhost.
     ...(options.production ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
   ];

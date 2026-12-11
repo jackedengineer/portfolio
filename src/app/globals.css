@@ -168,7 +168,8 @@
     cursor: pointer;
   }
 
-  .btn:disabled {
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
     cursor: progress;
     opacity: 0.65;
   }
