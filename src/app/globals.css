@@ -228,6 +228,73 @@
     font-weight: 700;
   }
 
+  .hint {
+    color: var(--color-dim);
+    font-size: 15px;
+  }
+
+  /* Grows with its text where the browser can do that, so a long summary is not cut to two lines. */
+  .textarea {
+    padding-block: 12px;
+    line-height: 1.5;
+    resize: vertical;
+    field-sizing: content;
+  }
+
+  /* A problem the owner has to act on: what happened, then what to do. */
+  .notice {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    border: var(--rule-heavy) solid var(--color-pen-deep);
+    border-radius: 6px;
+    background: #fff;
+    font-weight: 700;
+  }
+
+  /* ───── The editor ───── */
+
+  /* Stays in view while the text scrolls, so "saved or not" is always on screen. */
+  .editor-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 24px;
+    padding-block: 10px;
+    border-bottom: var(--rule-light) solid var(--color-ink);
+    background: var(--color-paper);
+  }
+
+  .save-status {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  /* Only a save that needs attention is loud. "Not saved yet" comes and goes with every pause in typing. */
+  .save-status:is([data-phase="waiting"], [data-phase="stopped"]) {
+    color: var(--color-pen-deep);
+    font-weight: 700;
+  }
+
+  .editor-title {
+    min-height: 60px;
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 800;
+  }
+
+  .editor-body {
+    min-height: 60vh;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
   /* Divider tabs along the top edge of the sheet. */
   .tab {
     display: inline-flex;

@@ -1,0 +1,63 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { saveDraftAction } from "@/app/studio/actions";
+import type { NoteId } from "@/db/ids";
+import type { DraftFields, SaveOutcome } from "@/server/notes/types";
+
+import { type Autosave, createAutosave, type SaveState } from "./autosave";
+
+/** False only when the site answers that there is no session. Unreachable counts as "cannot tell". */
+async function signedOut(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } });
+    return response.ok && (await response.json()) === null;
+  } catch {
+    return false;
+  }
+}
+
+async function send(id: NoteId, baseVersion: number, fields: DraftFields): Promise<SaveOutcome> {
+  try {
+    return await saveDraftAction({ id, baseVersion, fields });
+  } catch {
+    // A save sent after the session ended is turned away before the action runs, and arrives
+    // here as an error like any failed request. Ask which it was, so the editor can say.
+    return { status: (await signedOut()) ? "signed-out" : "failed" };
+  }
+}
+
+/** Autosave for one note, as React state. The note's version and address move on with each save. */
+export function useAutosave(note: { id: NoteId; version: number; slug: string }) {
+  const [state, setState] = useState<SaveState>({ phase: "saved", at: null });
+  const [stored, setStored] = useState({ version: note.version, slug: note.slug });
+  const autosave = useRef<Autosave<DraftFields> | null>(null);
+  // Only the version the page was loaded with matters. Later versions come back from the saves.
+  const loadedVersion = useRef(note.version);
+
+  useEffect(() => {
+    const created = createAutosave<DraftFields>({
+      version: loadedVersion.current,
+      save: (baseVersion, fields) => send(note.id, baseVersion, fields),
+      onState: setState,
+      onSaved: ({ version, slug }) => setStored({ version, slug }),
+    });
+    autosave.current = created;
+    return () => {
+      // Leaving the page: send what is waiting. The answer has nowhere to go, so stop listening.
+      void created.saveNow();
+      created.stop();
+      autosave.current = null;
+    };
+  }, [note.id]);
+
+  return {
+    state,
+    stored,
+    edit: useCallback((fields: DraftFields) => autosave.current?.edit(fields), []),
+    saveNow: useCallback(async () => autosave.current?.saveNow(), []),
+    unsaved: useCallback(() => autosave.current?.unsaved() ?? false, []),
+    stop: useCallback(() => autosave.current?.stop(), []),
+  };
+}

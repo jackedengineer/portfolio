@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { NoteEditor } from "@/components/studio/note-editor";
 import { StudioFrame } from "@/components/studio/studio-frame";
 import { getDb } from "@/db/client";
 import { noteId } from "@/db/ids";
 import { requireOwner } from "@/server/auth/session";
 import { getNote } from "@/server/notes/notes";
+import { projects } from "@content/site";
 
 export const metadata: Metadata = { title: "Edit note" };
 
@@ -21,14 +23,15 @@ export default async function EditNotePage({ params }: { params: Promise<{ id: s
 
   return (
     <StudioFrame
-      title={note.title.trim() === "" ? "Untitled" : note.title}
+      title="Edit note"
+      hideTitle
       actions={
         <Link href="/studio" className="link">
           All notes
         </Link>
       }
     >
-      <p className="t-lede">The editor arrives in the next change.</p>
+      <NoteEditor key={note.id} note={note} projects={projects.map((project) => project.name)} />
     </StudioFrame>
   );
 }
