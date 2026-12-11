@@ -193,10 +193,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [x] The workflow runs on every pull request and on pushes to `main`
 - [x] It uses throwaway test values only, and no repository secret
-- [ ] It finishes in under ten minutes
+- [x] It finishes in under ten minutes
 
 **Verification:**
-- [ ] Manual check: the run on pull request 1 is green
+- [x] Manual check: the run on pull request 1 is green
 
 **Dependencies:** Task 8
 
@@ -207,10 +207,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 1: module `content-store` complete
 
-- [ ] Success criteria 1 and 8 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Code review and security review agents have reported, and required findings are fixed
-- [ ] Pull request 1 is open
+- [x] Success criteria 1 and 8 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Code review and security review agents have reported, and required findings are fixed
+- [x] Pull request 1 is open (number 2 on GitHub)
 
 ---
 
@@ -421,6 +421,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Description:** Add the save path: parse the input, write it only if the note's version still matches, and log one line.
 
+From the module 1 review: Drizzle's error message for a failed query includes its parameters, which here means note text. Log the Postgres error code and the operation name, never the message.
+
 **Acceptance criteria:**
 - [ ] A save with the current version stores the fields and raises the version by one
 - [ ] A save with an old version is refused and the stored text is unchanged
@@ -606,6 +608,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 ## Task 26: Publish and republish from the studio
 
 **Description:** Add the publish action and the bar that shows a note's state. Publishing refreshes the `notes` cache tag.
+
+From the module 1 review: the browser test must visit a draft's address before publishing it, because the framework stores that "not found" answer. Publishing text that has not changed must not add a revision or move the updated date.
 
 **Acceptance criteria:**
 - [ ] Within five seconds of publishing, the note page, the notes index, the home page, the feed, the sitemap, `llms.txt` and the `.md` copy show the note

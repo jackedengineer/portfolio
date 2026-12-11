@@ -75,10 +75,10 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 1: module complete
 
-- [ ] Success criteria 1 and 8 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Code review and security review agents have reported and their required findings are fixed
-- [ ] Pull request 1 is open
+- [x] Success criteria 1 and 8 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Code review and security review agents have reported and their required findings are fixed
+- [x] Pull request 1 is open
 
 ### Module 2: `owner-auth` (branch `feature/owner-auth`)
 

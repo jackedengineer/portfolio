@@ -38,12 +38,15 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
 
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned to a commit, with the release it is in the comment.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       # Reads the pnpm version from "packageManager" in package.json.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -53,6 +56,20 @@ jobs:
 
       - name: Lint, type check, unit and integration tests
         run: pnpm check
+
+      # The path a first deploy takes: an empty database, the real commands, each run twice.
+      - name: Migrate and seed twice, and build with nothing published
+        env:
+          DATABASE_URL: postgres://portfolio:ci-only@localhost:5432/portfolio_ci
+          PGPASSWORD: ci-only
+        run: |
+          createdb -h localhost -U portfolio portfolio_ci
+          pnpm db:migrate
+          pnpm db:migrate
+          pnpm build
+          pnpm db:seed
+          pnpm db:seed
+          test "$(psql -h localhost -U portfolio -d portfolio_ci -tAc 'select count(*) from note')" = "4"
 
       - name: Install the browser
         run: pnpm exec playwright install --with-deps chromium
