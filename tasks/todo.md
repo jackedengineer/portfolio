@@ -552,13 +552,19 @@ Decided while building: the copy holds the text just saved. A copy of any kind c
 **Description:** List a note's revisions, show any of them rendered, and restore one.
 
 **Acceptance criteria:**
-- [ ] The panel lists every revision with its time and why it was taken, and shows the selected one rendered
-- [ ] Restoring replaces the working text, and the replaced text is stored as a revision first
-- [ ] A restore from a stale tab is refused
+- [x] The panel lists every revision with its time and why it was taken, and shows the selected one rendered
+- [x] Restoring replaces the working text, and the replaced text is stored as a revision first
+- [x] A restore from a stale tab is refused
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
+
+**Found while building:**
+- A restore names the version it replaces, as a save does. The editor saves what was typed first and refuses to restore while any of it is still unsaved, so a restore never discards text the site has not stored.
+- After a restore the page loads again. The editor's undo history belongs to the replaced text, and reloading is the sure way to drop it.
+- The text a restore replaces is not kept a second time when the newest copy already holds it.
+- From 1024 pixels up there is now one switch beside the editor: Preview or History. The earlier test that said "nothing to switch" was rewritten for that.
 
 **Dependencies:** Task 23
 

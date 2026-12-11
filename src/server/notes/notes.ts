@@ -1,7 +1,7 @@
 import { and, desc, eq, like, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "@/db/database";
-import type { NoteId } from "@/db/ids";
+import type { NoteId, RevisionId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 
 import { slugify } from "./slug";
@@ -13,6 +13,9 @@ import type {
   PublishableField,
   PublishedNote,
   PublishResult,
+  RestoreResult,
+  Revision,
+  RevisionSummary,
   SaveResult,
 } from "./types";
 
@@ -91,37 +94,46 @@ async function stateOf(db: Database, id: NoteId): Promise<NoteState> {
   return noteState(differs);
 }
 
-/**
- * Keep a copy of the text just saved, unless a copy of any kind was kept in
- * the last ten minutes, or the newest copy already holds this very text.
- */
-async function keepCopyIfDue(
-  db: Database,
-  saved: { id: NoteId; version: number; fields: DraftFields; now: Date },
-): Promise<void> {
+type NoteRow = typeof notes.$inferSelect;
+
+const sameText = (one: DraftFields, other: DraftFields) => DRAFT_FIELDS.every((field) => one[field] === other[field]);
+
+/** The newest copy kept of a note, whatever it was kept for. */
+async function newestCopy(db: Database, id: NoteId) {
   const [newest] = await db
     .select()
     .from(revisions)
-    .where(eq(revisions.noteId, saved.id))
+    .where(eq(revisions.noteId, id))
     .orderBy(desc(revisions.createdAt))
     .limit(1);
-  if (newest) {
-    if (saved.now.getTime() - newest.createdAt.getTime() <= COPY_EVERY_MS) return;
-    if (DRAFT_FIELDS.every((field) => newest[field] === saved.fields[field])) return;
+  return newest;
+}
+
+/**
+ * Write new text into a note whose row the caller has locked: the end that a
+ * save and a restore share. Until a note is first published its address
+ * follows its title. After that the address is public, and only changing it
+ * on purpose moves it.
+ */
+async function writeText(tx: Database, note: NoteRow, fields: DraftFields, now: Date) {
+  let slug = note.slug;
+  const base = slugify(fields.title) || "untitled";
+  if (note.no === null && slug !== base) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.slug'))`);
+    slug = await freeSlug(tx, base, note.id);
   }
-  await db.insert(revisions).values({
-    noteId: saved.id,
-    reason: "autosave",
-    noteVersion: saved.version,
-    ...saved.fields,
-    createdAt: saved.now,
-  });
+  const version = note.version + 1;
+  await tx
+    .update(notes)
+    .set({ ...fields, slug, version, updatedAt: now })
+    .where(eq(notes.id, note.id));
+  return { version, slug };
 }
 
 /**
  * Store the editor's text, unless the note has moved on since the editor read
- * it. Until a note is first published its address follows its title. After
- * that the address is public, and only changing it on purpose moves it.
+ * it. A copy of the text is kept for the history, unless a copy of any kind
+ * was kept in the last ten minutes or the newest copy holds this very text.
  */
 export async function saveDraft(
   db: Database,
@@ -135,31 +147,99 @@ export async function saveDraft(
       return { ok: false, reason: "conflict", currentVersion: note.version };
     }
     // Typed and deleted again, say. Nothing is written, so the note keeps its place in the list and its history.
-    if (DRAFT_FIELDS.every((field) => note[field] === input.fields[field])) {
-      return {
-        ok: true,
-        version: note.version,
-        savedAt: note.updatedAt,
-        slug: note.slug,
-        state: await stateOf(tx, input.id),
-      };
-    }
-
-    let slug = note.slug;
-    const base = slugify(input.fields.title) || "untitled";
-    if (note.no === null && slug !== base) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.slug'))`);
-      slug = await freeSlug(tx, base, input.id);
+    if (sameText(note, input.fields)) {
+      const state = await stateOf(tx, note.id);
+      return { ok: true, version: note.version, savedAt: note.updatedAt, slug: note.slug, state };
     }
 
     const now = input.now ?? new Date();
-    const version = note.version + 1;
-    await tx
-      .update(notes)
-      .set({ ...input.fields, slug, version, updatedAt: now })
-      .where(eq(notes.id, input.id));
-    await keepCopyIfDue(tx, { id: input.id, version, fields: input.fields, now });
-    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, input.id) };
+    const { version, slug } = await writeText(tx, note, input.fields, now);
+
+    const newest = await newestCopy(tx, note.id);
+    const due = !newest || now.getTime() - newest.createdAt.getTime() > COPY_EVERY_MS;
+    if (due && !(newest && sameText(newest, input.fields))) {
+      await tx
+        .insert(revisions)
+        .values({ noteId: note.id, reason: "autosave", noteVersion: version, ...input.fields, createdAt: now });
+    }
+    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
+  });
+}
+
+/** Every copy kept of a note, newest first. */
+export async function listRevisions(db: Database, id: NoteId): Promise<RevisionSummary[]> {
+  return db
+    .select({
+      id: revisions.id,
+      reason: revisions.reason,
+      at: revisions.createdAt,
+      title: revisions.title,
+      published: sql<boolean>`${revisions.id} is not distinct from ${notes.publishedRevisionId}`,
+    })
+    .from(revisions)
+    .innerJoin(notes, eq(notes.id, revisions.noteId))
+    .where(eq(revisions.noteId, id))
+    .orderBy(desc(revisions.createdAt));
+}
+
+/** One kept copy with its text. The note's id is asked for too, so a copy is only ever read through its own note. */
+export async function getRevision(db: Database, id: NoteId, revisionId: RevisionId): Promise<Revision | undefined> {
+  const [copy] = await db
+    .select({
+      id: revisions.id,
+      reason: revisions.reason,
+      at: revisions.createdAt,
+      title: revisions.title,
+      summary: revisions.summary,
+      topic: revisions.topic,
+      project: revisions.project,
+      body: revisions.body,
+    })
+    .from(revisions)
+    .where(and(eq(revisions.id, revisionId), eq(revisions.noteId, id)));
+  return copy;
+}
+
+/**
+ * Put a kept copy's text back into the note. The text it replaces is kept
+ * first, unless the newest copy already holds it, so a restore can itself be
+ * undone. What readers see does not change until the note is published again.
+ */
+export async function restoreRevision(
+  db: Database,
+  input: { id: NoteId; revisionId: RevisionId; baseVersion: number; now?: Date },
+): Promise<RestoreResult> {
+  return db.transaction(async (tx): Promise<RestoreResult> => {
+    const [note] = await tx.select().from(notes).where(eq(notes.id, input.id)).for("update");
+    if (!note) return { ok: false, reason: "not-found" };
+    const copy = await getRevision(tx, input.id, input.revisionId);
+    if (!copy) return { ok: false, reason: "not-found" };
+    if (note.version !== input.baseVersion) {
+      return { ok: false, reason: "conflict", currentVersion: note.version };
+    }
+    if (sameText(note, copy)) {
+      const state = await stateOf(tx, note.id);
+      return { ok: true, version: note.version, savedAt: note.updatedAt, slug: note.slug, state };
+    }
+
+    const now = input.now ?? new Date();
+    const newest = await newestCopy(tx, note.id);
+    if (!newest || !sameText(newest, note)) {
+      await tx.insert(revisions).values({
+        noteId: note.id,
+        reason: "restore",
+        noteVersion: note.version,
+        title: note.title,
+        summary: note.summary,
+        topic: note.topic,
+        project: note.project,
+        body: note.body,
+        createdAt: now,
+      });
+    }
+    const { title, summary, topic, project, body } = copy;
+    const { version, slug } = await writeText(tx, note, { title, summary, topic, project, body }, now);
+    return { ok: true, version, savedAt: now, slug, state: await stateOf(tx, note.id) };
   });
 }
 

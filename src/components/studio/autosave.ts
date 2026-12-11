@@ -33,6 +33,8 @@ export type Autosave<Fields> = {
   saveNow: () => Promise<void>;
   /** True while anything on screen is not stored. */
   unsaved: () => boolean;
+  /** The version the stored text is at: the one the page loaded, or the one the last save returned. */
+  version: () => number;
   /** Cancel what is scheduled and report nothing further. A save already on its way still arrives. */
   stop: () => void;
 };
@@ -114,6 +116,7 @@ export function createAutosave<Fields>(options: Options<Fields>): Autosave<Field
       return flight.then(() => send());
     },
     unsaved: () => waiting !== undefined || flight !== undefined,
+    version: () => base,
     stop() {
       off = true;
       clearTimeout(timer);

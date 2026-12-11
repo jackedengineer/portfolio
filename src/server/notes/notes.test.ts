@@ -1,11 +1,22 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { NoteId } from "@/db/ids";
+import type { NoteId, RevisionId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
-import { createNote, getNote, getPublishedBySlug, listNotes, listPublished, publishNote, saveDraft } from "./notes";
+import {
+  createNote,
+  getNote,
+  getPublishedBySlug,
+  getRevision,
+  listNotes,
+  listPublished,
+  listRevisions,
+  publishNote,
+  restoreRevision,
+  saveDraft,
+} from "./notes";
 import type { DraftFields } from "./types";
 
 describe("the notes repository", async () => {
@@ -403,6 +414,182 @@ describe("the notes repository", async () => {
 
     it("finds nothing for an id that does not exist", async () => {
       expect(await getNote(db, missingId)).toBeUndefined();
+    });
+  });
+
+  describe("a note's history", () => {
+    const minute = (n: number) => new Date(Date.UTC(2026, 2, 1, 10, n));
+    const text = (body: string, title = "A title"): DraftFields => ({
+      title,
+      summary: "A summary.",
+      topic: "Systems",
+      project: null,
+      body,
+    });
+    const missingRevision = "00000000-0000-4000-8000-00000000000f" as RevisionId;
+
+    /** A note saved at minute 0 ("First."), published at minute 20 ("Second."), and edited since ("Third."). */
+    async function noteWithHistory() {
+      const note = await createNote(db, {});
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: text("First."), now: minute(0) });
+      await saveDraft(db, { id: note.id, baseVersion: 2, fields: text("Second."), now: minute(5) });
+      await publishNote(db, { id: note.id, baseVersion: 3, now: minute(20) });
+      await saveDraft(db, { id: note.id, baseVersion: 3, fields: text("Third."), now: minute(21) });
+      return note.id;
+    }
+
+    describe("listRevisions", () => {
+      it("lists every copy, newest first, with when and why it was kept and which one readers see", async () => {
+        const id = await noteWithHistory();
+
+        expect(await listRevisions(db, id)).toEqual([
+          { id: expect.any(String), reason: "publish", at: minute(20), title: "A title", published: true },
+          { id: expect.any(String), reason: "autosave", at: minute(0), title: "A title", published: false },
+        ]);
+      });
+
+      it("lists only the note's own copies", async () => {
+        const id = await noteWithHistory();
+        const other = await createNote(db, {});
+        await saveDraft(db, { id: other.id, baseVersion: 1, fields: text("Elsewhere."), now: minute(0) });
+
+        expect(await listRevisions(db, id)).toHaveLength(2);
+        expect(await listRevisions(db, other.id)).toHaveLength(1);
+      });
+
+      it("is empty for a note with no copies, and for a note that does not exist", async () => {
+        expect(await listRevisions(db, (await createNote(db, {})).id)).toEqual([]);
+        expect(await listRevisions(db, missingId)).toEqual([]);
+      });
+    });
+
+    describe("getRevision", () => {
+      it("returns the copy's text", async () => {
+        const id = await noteWithHistory();
+        const [, oldest] = await listRevisions(db, id);
+
+        expect(await getRevision(db, id, oldest.id)).toMatchObject({
+          id: oldest.id,
+          reason: "autosave",
+          at: minute(0),
+          title: "A title",
+          summary: "A summary.",
+          topic: "Systems",
+          project: null,
+          body: "First.",
+        });
+      });
+
+      it("finds nothing when the copy belongs to another note", async () => {
+        const id = await noteWithHistory();
+        const other = await createNote(db, {});
+        const [copy] = await listRevisions(db, id);
+
+        expect(await getRevision(db, other.id, copy.id)).toBeUndefined();
+        expect(await getRevision(db, id, missingRevision)).toBeUndefined();
+      });
+    });
+
+    describe("restoreRevision", () => {
+      it("puts the copy's text back, and first keeps the text it replaces", async () => {
+        const id = await noteWithHistory();
+        const [, oldest] = await listRevisions(db, id);
+
+        const result = await restoreRevision(db, { id, revisionId: oldest.id, baseVersion: 4, now: minute(30) });
+
+        expect(result).toEqual({ ok: true, version: 5, savedAt: minute(30), slug: "a-title", state: "changed" });
+        expect(await getNote(db, id)).toMatchObject({ body: "First.", version: 5, updatedAt: minute(30) });
+        const [newest] = await listRevisions(db, id);
+        expect(newest).toMatchObject({ reason: "restore", at: minute(30) });
+        expect(await getRevision(db, id, newest.id)).toMatchObject({ body: "Third.", title: "A title" });
+        expect(await listRevisions(db, id)).toHaveLength(3);
+      });
+
+      it("does not keep the replaced text a second time when the newest copy already holds it", async () => {
+        const id = await noteWithHistory();
+        const [published, oldest] = await listRevisions(db, id);
+        // Back to exactly what was published, which the newest copy holds.
+        await saveDraft(db, { id, baseVersion: 4, fields: text("Second."), now: minute(22) });
+
+        const result = await restoreRevision(db, { id, revisionId: oldest.id, baseVersion: 5, now: minute(30) });
+
+        expect(result).toMatchObject({ ok: true, version: 6 });
+        expect((await listRevisions(db, id)).map((copy) => copy.id)).toEqual([published.id, oldest.id]);
+      });
+
+      it("is refused from a stale tab, and then changes nothing and keeps nothing", async () => {
+        const id = await noteWithHistory();
+        const [, oldest] = await listRevisions(db, id);
+
+        const result = await restoreRevision(db, { id, revisionId: oldest.id, baseVersion: 3, now: minute(30) });
+
+        expect(result).toEqual({ ok: false, reason: "conflict", currentVersion: 4 });
+        expect(await getNote(db, id)).toMatchObject({ body: "Third.", version: 4 });
+        expect(await listRevisions(db, id)).toHaveLength(2);
+      });
+
+      it("finds nothing for a missing note, a missing copy, or another note's copy", async () => {
+        const id = await noteWithHistory();
+        const other = await createNote(db, {});
+        const [copy] = await listRevisions(db, id);
+        const notFound = { ok: false, reason: "not-found" };
+
+        expect(await restoreRevision(db, { id: missingId, revisionId: copy.id, baseVersion: 1 })).toEqual(notFound);
+        expect(await restoreRevision(db, { id, revisionId: missingRevision, baseVersion: 4 })).toEqual(notFound);
+        expect(await restoreRevision(db, { id: other.id, revisionId: copy.id, baseVersion: 1 })).toEqual(notFound);
+        expect(await getNote(db, other.id)).toMatchObject({ body: "", version: 1 });
+      });
+
+      it("writes nothing when the note already holds the copy's text", async () => {
+        const id = await noteWithHistory();
+        const [published] = await listRevisions(db, id);
+        await saveDraft(db, { id, baseVersion: 4, fields: text("Second."), now: minute(22) });
+
+        const result = await restoreRevision(db, { id, revisionId: published.id, baseVersion: 5, now: minute(30) });
+
+        expect(result).toEqual({ ok: true, version: 5, savedAt: minute(22), slug: "a-title", state: "published" });
+        expect(await listRevisions(db, id)).toHaveLength(2);
+      });
+
+      it("leaves the public text alone until the note is published again", async () => {
+        const id = await noteWithHistory();
+        const [, oldest] = await listRevisions(db, id);
+
+        await restoreRevision(db, { id, revisionId: oldest.id, baseVersion: 4, now: minute(30) });
+
+        expect((await getPublishedBySlug(db, "a-title"))?.body).toBe("Second.");
+      });
+
+      it("says the note matches the public text after restoring the published copy", async () => {
+        const id = await noteWithHistory();
+        const [published] = await listRevisions(db, id);
+
+        expect(await restoreRevision(db, { id, revisionId: published.id, baseVersion: 4, now: minute(30) })).toMatchObject({
+          ok: true,
+          state: "published",
+        });
+      });
+
+      it("moves a never-published note's address to the restored title, and leaves a numbered note's alone", async () => {
+        const draft = await createNote(db, {});
+        await saveDraft(db, { id: draft.id, baseVersion: 1, fields: text("One.", "Old name"), now: minute(0) });
+        await saveDraft(db, { id: draft.id, baseVersion: 2, fields: text("Two.", "New name"), now: minute(1) });
+        const [copy] = await listRevisions(db, draft.id);
+
+        expect(await restoreRevision(db, { id: draft.id, revisionId: copy.id, baseVersion: 3 })).toMatchObject({
+          ok: true,
+          slug: "old-name",
+        });
+
+        const numbered = await noteWithHistory();
+        await saveDraft(db, { id: numbered, baseVersion: 4, fields: text("Four.", "Renamed since"), now: minute(22) });
+        const oldest = (await listRevisions(db, numbered)).at(-1);
+        if (!oldest) throw new Error("the note has no copies");
+        expect(await restoreRevision(db, { id: numbered, revisionId: oldest.id, baseVersion: 5 })).toMatchObject({
+          ok: true,
+          slug: "a-title",
+        });
+      });
     });
   });
 

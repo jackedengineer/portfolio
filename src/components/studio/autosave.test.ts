@@ -208,6 +208,19 @@ describe("autosave", () => {
     expect(autosave.unsaved()).toBe(false);
   });
 
+  it("knows the version the stored text is at, for a change that must name it", async () => {
+    const { autosave } = setUp([saved(2), { status: "failed" }]);
+    expect(autosave.version()).toBe(1);
+
+    autosave.edit("first");
+    await autosave.saveNow();
+    expect(autosave.version()).toBe(2);
+
+    autosave.edit("second");
+    await autosave.saveNow();
+    expect(autosave.version()).toBe(2);
+  });
+
   it("has nothing to send when nothing was typed", async () => {
     const { autosave, save } = setUp([]);
     await autosave.saveNow();

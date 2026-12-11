@@ -13,9 +13,12 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { restoreRevisionAction } from "@/app/studio/actions";
+import type { RevisionId } from "@/db/ids";
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/input";
-import type { DraftFields, EditableNote } from "@/server/notes/types";
+import type { DraftFields, EditableNote, RestoreOutcome } from "@/server/notes/types";
 
+import { History } from "./history";
 import { StateChip } from "./note-list";
 import { Preview } from "./preview";
 import { SaveProblem, SaveStatus } from "./save-status";
@@ -24,7 +27,16 @@ import { useAutosave } from "./use-autosave";
 // Its own file of script, fetched when an editor page opens. No public page asks for it.
 const MarkdownEditor = lazy(() => import("./markdown-editor"));
 
+const LABELS = { write: "Write", preview: "Preview", history: "History" };
 const LEAVE_QUESTION = "This note has text that is not saved. Leave without saving it?";
+const NOT_RESTORED: Record<Exclude<RestoreOutcome["status"], "restored">, string> = {
+  conflict: "This note was changed somewhere else, so nothing was restored. Reload the page to see its newest text.",
+  "not-found": "That copy is no longer there, so nothing was restored.",
+  "signed-out": "Your session has ended, so nothing was restored. Sign in from another tab, then try again.",
+  invalid: "The site could not restore that copy.",
+  failed: "The site could not restore that copy. Try again in a moment.",
+};
+
 const noSubscription = () => () => {};
 
 /** False on the server and until the page's script has taken over the fields. */
@@ -57,8 +69,10 @@ export function NoteEditor({ note, projects, preview }: Props) {
   });
   const [copied, setCopied] = useState(false);
   /** Which half is on screen where there is room for one. A wide screen shows both and ignores this. */
-  const [view, setView] = useState<"write" | "preview">("write");
-  const { state, stored, edit, saveNow, unsaved, stop } = useAutosave(note);
+  const [half, setHalf] = useState<"write" | "side">("write");
+  /** What the half beside the editor holds. */
+  const [side, setSide] = useState<"preview" | "history">("preview");
+  const { state, stored, edit, saveNow, unsaved, version, stop } = useAutosave(note);
   /** Set when the owner has chosen to leave, so the browser's own question is not asked as well. */
   const leaving = useRef(false);
 
@@ -135,6 +149,24 @@ export function NoteEditor({ note, projects, preview }: Props) {
     window.location.reload();
   }
 
+  async function restore(revisionId: RevisionId): Promise<string | null> {
+    // A restore names the version it replaces, so what was typed has to be stored first.
+    await saveNow();
+    if (unsaved()) return "This note has text that is not saved, so nothing was restored. Get it saved first.";
+    const outcome = await restoreRevisionAction({ id: note.id, revisionId, baseVersion: version() }).catch(
+      (): RestoreOutcome => ({ status: "failed" }),
+    );
+    if (outcome.status !== "restored") return NOT_RESTORED[outcome.status];
+    // The editor holds the old text and its undo history. Loading the page again is the sure way to replace both.
+    discard();
+    return null;
+  }
+
+  const show = (what: "write" | "preview" | "history") => {
+    setHalf(what === "write" ? "write" : "side");
+    if (what !== "write") setSide(what);
+  };
+
   const tooLong = fields.body.length > BODY_LIMIT;
   /*
     What stands in the editor's place until its script arrives: the same text,
@@ -148,16 +180,24 @@ export function NoteEditor({ note, projects, preview }: Props) {
     <div className="flex flex-col gap-6" onKeyDown={onKeyDown}>
       <div className="editor-bar">
         <StateChip state={stored.state} />
-        <div role="group" aria-label="Show" className="flex gap-1 lg:hidden">
-          {(["write", "preview"] as const).map((half) => (
+        {/* Two sets of the same buttons, one shown at a time: on a narrow screen "Write" is a choice too. */}
+        <div role="group" aria-label="Show" className="flex flex-wrap gap-1 lg:hidden">
+          {(["write", "preview", "history"] as const).map((what) => (
             <button
-              key={half}
+              key={what}
               type="button"
               className="tool"
-              aria-pressed={view === half}
-              onClick={() => setView(half)}
+              aria-pressed={what === "write" ? half === "write" : half === "side" && side === what}
+              onClick={() => show(what)}
             >
-              {half === "write" ? "Write" : "Preview"}
+              {LABELS[what]}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Show" className="flex gap-1 max-lg:hidden">
+          {(["preview", "history"] as const).map((what) => (
+            <button key={what} type="button" className="tool" aria-pressed={side === what} onClick={() => show(what)}>
+              {LABELS[what]}
             </button>
           ))}
         </div>
@@ -167,7 +207,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
       <SaveProblem state={state} onRetry={() => void saveNow()} onCopy={() => void copyText()} onDiscard={discard} copied={copied} />
 
       <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2 lg:items-start">
-        <div className={`flex min-w-0 flex-col gap-6 ${view === "write" ? "" : "max-lg:hidden"}`}>
+        <div className={`flex min-w-0 flex-col gap-6 ${half === "write" ? "" : "max-lg:hidden"}`}>
           <div className="field">
             <label htmlFor={`${id}-title`}>Title</label>
             <input
@@ -257,8 +297,12 @@ export function NoteEditor({ note, projects, preview }: Props) {
             )}
           </div>
         </div>
-        <div className={`preview-pane min-w-0 ${view === "preview" ? "" : "max-lg:hidden"}`}>
-          <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
+        <div className={`preview-pane min-w-0 ${half === "side" ? "" : "max-lg:hidden"}`}>
+          {/* The preview stays mounted while the history is open, so it has not fallen behind when it comes back. */}
+          <div hidden={side !== "preview"}>
+            <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
+          </div>
+          {side === "history" && <History noteId={note.id} restore={restore} />}
         </div>
       </div>
     </div>

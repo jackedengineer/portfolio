@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 
-import type { NoteId } from "@/db/ids";
+import type { NoteId, RevisionId } from "@/db/ids";
+import type { RevisionReason } from "@/db/schema";
 
 /** What a reader gets: a note's text as it was last published, and its public facts. */
 export type PublishedNote = {
@@ -75,10 +76,37 @@ export type SaveOutcome =
   | { status: "saved"; version: number; savedAt: Date; slug: string; state: NoteState }
   | { status: "conflict" | "not-found" | "invalid" | "signed-out" | "failed" };
 
+/** One line of a note's history: a copy that was kept, when, and why. */
+export type RevisionSummary = {
+  id: RevisionId;
+  reason: RevisionReason;
+  at: Date;
+  title: string;
+  /** True for the copy readers are served now. */
+  published: boolean;
+};
+
+/** A kept copy with its text. */
+export type Revision = Omit<RevisionSummary, "published"> & Omit<DraftFields, "title">;
+
+/** A restore answers as a save does: it is one, of older text. */
+export type RestoreResult = SaveResult;
+
+type Refused = "invalid" | "signed-out" | "failed";
+
+export type RevisionListOutcome = { status: "listed"; revisions: RevisionSummary[] } | { status: Refused };
+
+/** A kept copy as the history shows it: its facts, and its text rendered as the public page renders it. */
+export type ShownRevision = Omit<RevisionSummary, "published"> & { summary: string; content: ReactElement };
+
+export type RevisionOutcome = { status: "found"; revision: ShownRevision } | { status: "not-found" | Refused };
+
+export type RestoreOutcome = { status: "restored" | "conflict" | "not-found" | Refused };
+
 /** What the preview gets back: the text rendered as the public page renders it. */
 export type PreviewOutcome =
   | { status: "rendered"; content: ReactElement }
-  | { status: "invalid" | "signed-out" | "failed" };
+  | { status: Refused };
 
 export type PublishableField = "title" | "summary" | "body";
 

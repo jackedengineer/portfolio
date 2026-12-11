@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { noteId } from "@/db/ids";
+import { noteId, revisionId } from "@/db/ids";
 
 export const TITLE_LIMIT = 200;
 export const SUMMARY_LIMIT = 500;
@@ -17,6 +17,9 @@ const label = oneLine(LABEL_LIMIT)
   .nullable()
   .transform((value) => value?.trim() || null);
 
+/** The version the editor last read or saved. A change made from an older one is refused. */
+const baseVersion = z.number().int().positive();
+
 /**
  * What the editor sends with a save. Parsed at the server action and nowhere
  * deeper. Strict, so a field the editor does not have (the address, the entry
@@ -24,8 +27,7 @@ const label = oneLine(LABEL_LIMIT)
  */
 export const draftInput = z.strictObject({
   id: noteId,
-  /** The version the editor last read or saved. */
-  baseVersion: z.number().int().positive(),
+  baseVersion,
   fields: z.strictObject({
     title: oneLine(TITLE_LIMIT),
     summary: oneLine(SUMMARY_LIMIT),
@@ -37,3 +39,11 @@ export const draftInput = z.strictObject({
 
 /** What the preview sends: the text only. It is rendered and returned, never stored. */
 export const previewInput = z.strictObject({ body: text(BODY_LIMIT) });
+
+/** Which note's history to list. */
+export const noteRef = z.strictObject({ id: noteId });
+
+/** One kept copy, always named together with its note. */
+export const revisionRef = z.strictObject({ id: noteId, revisionId });
+
+export const restoreInput = z.strictObject({ id: noteId, revisionId, baseVersion });

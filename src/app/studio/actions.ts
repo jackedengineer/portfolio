@@ -7,9 +7,15 @@ import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
-import { draftInput, previewInput } from "@/server/notes/input";
-import { createNote, saveDraft } from "@/server/notes/notes";
-import type { PreviewOutcome, SaveOutcome } from "@/server/notes/types";
+import { draftInput, noteRef, previewInput, restoreInput, revisionRef } from "@/server/notes/input";
+import { createNote, getRevision, listRevisions, restoreRevision, saveDraft } from "@/server/notes/notes";
+import type {
+  PreviewOutcome,
+  RestoreOutcome,
+  RevisionListOutcome,
+  RevisionOutcome,
+  SaveOutcome,
+} from "@/server/notes/types";
 
 /*
   Every action here checks the session itself, first. The framework runs an
@@ -67,6 +73,57 @@ export async function previewAction(input: unknown): Promise<PreviewOutcome> {
     return { status: "rendered", content: (await renderMarkdown(parsed.data.body)).content };
   } catch (error) {
     logEvent("note.preview", { outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/** The copies kept of a note, for the history panel. */
+export async function listRevisionsAction(input: unknown): Promise<RevisionListOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = noteRef.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  try {
+    return { status: "listed", revisions: await listRevisions(getDb(), parsed.data.id) };
+  } catch (error) {
+    logEvent("note.history", { note: parsed.data.id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/** One kept copy, rendered by the function the public page uses. */
+export async function revisionAction(input: unknown): Promise<RevisionOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = revisionRef.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  const { id, revisionId } = parsed.data;
+  try {
+    const copy = await getRevision(getDb(), id, revisionId);
+    if (!copy) return { status: "not-found" };
+    const { content } = await renderMarkdown(copy.body);
+    const { reason, at, title, summary } = copy;
+    return { status: "found", revision: { id: copy.id, reason, at, title, summary, content } };
+  } catch (error) {
+    logEvent("note.history", { note: id, revision: revisionId, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/** Put a kept copy's text back into the note. The text it replaces is kept first. */
+export async function restoreRevisionAction(input: unknown): Promise<RestoreOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = restoreInput.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  const { id, revisionId } = parsed.data;
+  try {
+    const result = await restoreRevision(getDb(), parsed.data);
+    const outcome = result.ok ? "restored" : result.reason;
+    logEvent("note.restore", { note: id, revision: revisionId, outcome });
+    return { status: outcome };
+  } catch (error) {
+    logEvent("note.restore", { note: id, revision: revisionId, outcome: "failed", code: errorCode(error) });
     return { status: "failed" };
   }
 }

@@ -301,6 +301,24 @@
     padding: clamp(18px, 2.4vw, 28px);
   }
 
+  /* One kept copy in the history list. The whole row is the button. */
+  .history-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 20px;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px;
+    border-bottom: var(--rule-light) solid var(--color-ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .history-row[aria-current="true"] {
+    background: var(--color-mark);
+  }
+
   .tool[aria-pressed="true"] {
     background: var(--color-ink);
     color: var(--color-paper);
@@ -574,6 +592,10 @@
 
 @media (hover: hover) and (pointer: fine) {
   .logrow:hover {
+    background-color: var(--color-mark-soft);
+  }
+
+  .history-row:not([aria-current="true"]):hover {
     background-color: var(--color-mark-soft);
   }
 

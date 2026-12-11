@@ -58,6 +58,7 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string; s
     edit: useCallback((fields: DraftFields) => autosave.current?.edit(fields), []),
     saveNow: useCallback(async () => autosave.current?.saveNow(), []),
     unsaved: useCallback(() => autosave.current?.unsaved() ?? false, []),
+    version: useCallback(() => autosave.current?.version() ?? loadedVersion.current, []),
     stop: useCallback(() => autosave.current?.stop(), []),
   };
 }

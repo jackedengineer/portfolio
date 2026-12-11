@@ -109,14 +109,16 @@ test.describe("the preview", () => {
     });
   });
 
-  test("at 1024 pixels and up both are on screen and there is nothing to switch", async ({ page }) => {
+  test("at 1024 pixels and up both are on screen, and the only choice is what sits beside the editor", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
     const note = await createNote(db, { title: "Side by side" });
     await page.goto(`/studio/notes/${note.id}`);
+    const show = page.getByRole("group", { name: "Show" });
 
     await expect(page.getByRole("textbox", { name: "Text" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Preview" })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Show" })).toBeHidden();
+    await expect(show.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
+    await expect(show.getByRole("button", { name: "Write" })).toHaveCount(0);
   });
 });
 

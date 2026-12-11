@@ -7,7 +7,7 @@ import { createTestDatabase, emptyTables } from "@/db/testing";
 import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { BODY_LIMIT } from "@/server/notes/input";
-import { createNote, getNote } from "@/server/notes/notes";
+import { createNote, getNote, listRevisions, saveDraft } from "@/server/notes/notes";
 
 const { Redirected, session, database } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
@@ -207,6 +207,85 @@ describe("the studio's actions", async () => {
     ])("refuses %s", async (_name, input) => {
       session.owner = { id: "owner" };
       expect(await actions.previewAction(input)).toEqual({ status: "invalid" });
+    });
+  });
+
+  describe("the history actions", () => {
+    const minute = (n: number) => new Date(Date.UTC(2026, 2, 1, 10, n));
+    const text = (body: string) => ({ title: "A title", summary: "A summary.", topic: null, project: null, body });
+    const unknown = "00000000-0000-4000-8000-00000000000f";
+
+    /** A note with one kept copy ("**First.**") and newer text in the editor ("Second."), at version 3. */
+    async function noteWithACopy() {
+      const note = await createNote(db, {});
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: text("**First.**"), now: minute(0) });
+      await saveDraft(db, { id: note.id, baseVersion: 2, fields: text("Second."), now: minute(1) });
+      const [copy] = await listRevisions(db, note.id);
+      session.owner = { id: "owner" };
+      return { id: note.id, revisionId: copy.id };
+    }
+
+    it("lists a note's copies", async () => {
+      const { id, revisionId } = await noteWithACopy();
+
+      expect(await actions.listRevisionsAction({ id })).toEqual({
+        status: "listed",
+        revisions: [{ id: revisionId, reason: "autosave", at: minute(0), title: "A title", published: false }],
+      });
+    });
+
+    it("shows a copy rendered as the public page would render it", async () => {
+      const { id, revisionId } = await noteWithACopy();
+
+      const outcome = await actions.revisionAction({ id, revisionId });
+
+      if (outcome.status !== "found") throw new Error(`expected the copy, got "${outcome.status}"`);
+      expect(outcome.revision).toMatchObject({ id: revisionId, reason: "autosave", at: minute(0), title: "A title" });
+      expect(renderToStaticMarkup(outcome.revision.content)).toBe("<p><strong>First.</strong></p>");
+    });
+
+    it("finds no copy under another note's id", async () => {
+      const { revisionId } = await noteWithACopy();
+      const other = await createNote(db, {});
+
+      expect(await actions.revisionAction({ id: other.id, revisionId })).toEqual({ status: "not-found" });
+      expect(await actions.restoreRevisionAction({ id: other.id, revisionId, baseVersion: 1 })).toEqual({
+        status: "not-found",
+      });
+    });
+
+    it("restores a copy and logs it", async () => {
+      const { id, revisionId } = await noteWithACopy();
+
+      const outcome = await actions.restoreRevisionAction({ id, revisionId, baseVersion: 3 });
+
+      expect(outcome).toEqual({ status: "restored" });
+      expect(await getNote(db, id)).toMatchObject({ body: "**First.**", version: 4 });
+      expect(logged()).toEqual([
+        expect.objectContaining({ event: "note.restore", note: id, revision: revisionId, outcome: "restored" }),
+      ]);
+      expect(consoleText()).not.toContain("First.");
+    });
+
+    it("refuses a restore from a stale tab", async () => {
+      const { id, revisionId } = await noteWithACopy();
+
+      expect(await actions.restoreRevisionAction({ id, revisionId, baseVersion: 2 })).toEqual({ status: "conflict" });
+      expect((await getNote(db, id))?.body).toBe("Second.");
+    });
+
+    it.each([
+      ["listRevisionsAction", { id: "not-a-uuid" }],
+      ["listRevisionsAction", { id: unknown, extra: true }],
+      ["revisionAction", { id: unknown }],
+      ["revisionAction", { id: unknown, revisionId: "nope" }],
+      ["restoreRevisionAction", { id: unknown, revisionId: unknown }],
+      ["restoreRevisionAction", { id: unknown, revisionId: unknown, baseVersion: 0 }],
+      ["restoreRevisionAction", undefined],
+    ] as const)("%s refuses malformed input %#", async (name, input) => {
+      session.owner = { id: "owner" };
+      expect(await actions[name](input)).toEqual({ status: "invalid" });
+      expect(database.asked).toBe(0);
     });
   });
 });
