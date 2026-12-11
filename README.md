@@ -21,7 +21,7 @@ pnpm check
 | What | Where |
 | --- | --- |
 | Your name, links, lifts and the four projects | `content/site.ts` |
-| Notes, one Markdown file each | `content/notes/` |
+| Notes, one Markdown file each | `content/samples/` |
 | Colours, typefaces and motion (the whole look) | `src/styles/theme.css` |
 | Shared styles built from those tokens | `src/app/globals.css` |
 | Pages | `src/app/` |
@@ -29,7 +29,7 @@ pnpm check
 
 ## Writing a note
 
-Add `content/notes/<address>.md`. The file name becomes the address, so use lowercase words joined by hyphens.
+Add `content/samples/<address>.md`. The file name becomes the address, so use lowercase words joined by hyphens.
 
 ```md
 ---

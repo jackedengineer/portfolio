@@ -66,7 +66,7 @@ Every other library pattern is checked against its documentation in the task tha
 
 - [x] `pnpm check` passes and the repository tests run against the real migration
 
-- [ ] Task 4: Seed the sample notes
+- [x] Task 4: Seed the sample notes
 - [ ] Task 5: Home page and notes index read from the database
 - [ ] Task 6: Note page and its Markdown copy read from the database
 - [ ] Task 7: Feed, sitemap and `llms.txt` read from the database

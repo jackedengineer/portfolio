@@ -1,50 +1,22 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { cache } from "react";
-import { parse as parseYaml } from "yaml";
-import { z } from "zod";
+
+import { type NoteFile, parseNoteFile } from "@/server/notes/markdown-file";
 
 /*
-  Notes are Markdown files in content/notes. The file name is the address.
-  This module is the only place that knows where notes are stored, so moving
-  them into a database later means replacing these two functions and nothing else.
+  The public pages still read notes from Markdown files here. They move to the
+  database in the next changes, and this loader goes away with them.
 */
 
-const NOTES_DIR = path.join(process.cwd(), "content", "notes");
+const NOTES_DIR = path.join(process.cwd(), "content", "samples");
 
-const frontmatterSchema = z.object({
-  /** The entry number shown as "No. 003". */
-  no: z.number().int().positive(),
-  title: z.string().min(1),
-  summary: z.string().min(1),
-  date: z.coerce.date(),
-  topic: z.string().min(1).optional(),
-  project: z.string().min(1).optional(),
-  /** A placeholder entry. Shown with a "Sample" tag until it is replaced. */
-  sample: z.boolean().default(false),
-  /** Visible while developing, left out of the built site. */
-  draft: z.boolean().default(false),
-});
-
-export type Note = z.infer<typeof frontmatterSchema> & {
-  slug: string;
-  /** The Markdown after the frontmatter. */
-  body: string;
-  minutes: number;
-};
-
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export type Note = NoteFile & { minutes: number };
 
 export function parseNote(slug: string, source: string): Note {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source);
-  if (!match) throw new Error(`content/notes/${slug}.md has no frontmatter block`);
-  const parsed = frontmatterSchema.safeParse(parseYaml(match[1]));
-  if (!parsed.success) {
-    throw new Error(`content/notes/${slug}.md: ${z.prettifyError(parsed.error)}`);
-  }
-  const body = match[2].trim();
-  const words = body.split(/\s+/).filter(Boolean).length;
-  return { ...parsed.data, slug, body, minutes: Math.max(1, Math.round(words / 220)) };
+  const file = parseNoteFile(slug, source);
+  const words = file.body.split(/\s+/).filter(Boolean).length;
+  return { ...file, minutes: Math.max(1, Math.round(words / 220)) };
 }
 
 /** Every note that should be visible, newest entry first. */
@@ -52,9 +24,7 @@ export const getNotes = cache(async (): Promise<Note[]> => {
   const files = (await fs.readdir(NOTES_DIR)).filter((f) => f.endsWith(".md"));
   const notes = await Promise.all(
     files.map(async (file) => {
-      const slug = file.slice(0, -3);
-      if (!SLUG.test(slug)) throw new Error(`content/notes/${file}: use lowercase words joined by hyphens`);
-      return parseNote(slug, await fs.readFile(path.join(NOTES_DIR, file), "utf8"));
+      return parseNote(file.slice(0, -3), await fs.readFile(path.join(NOTES_DIR, file), "utf8"));
     }),
   );
   const visible = process.env.NODE_ENV === "production" ? notes.filter((n) => !n.draft) : notes;

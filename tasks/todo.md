@@ -83,13 +83,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Move the four Markdown files to `content/samples/` and add `pnpm db:seed`, which loads them as published sample notes. The frontmatter parser moves with them.
 
 **Acceptance criteria:**
-- [ ] On an empty migrated database the command creates four published notes with their numbers, dates and the sample mark
-- [ ] Running it a second time changes nothing
-- [ ] It refuses to run when `NODE_ENV` is `production`
+- [x] On an empty migrated database the command creates four published notes with their numbers, dates and the sample mark
+- [x] Running it a second time changes nothing
+- [x] It refuses to run when `NODE_ENV` is `production`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes/seed.test.ts`
-- [ ] Manual check: run it twice against a local Postgres and compare row counts
+- [x] Tests pass: `pnpm vitest run src/server/notes/seed.test.ts`
+- [x] Manual check: run it twice against a local Postgres and compare row counts
 
 **Dependencies:** Task 3
 

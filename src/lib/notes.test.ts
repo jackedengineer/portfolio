@@ -13,22 +13,12 @@ Two words.
 `;
 
 describe("parseNote", () => {
-  it("reads the frontmatter and the body", () => {
-    const note = parseNote("a-title", valid);
-    expect(note).toMatchObject({ slug: "a-title", no: 7, title: "A title", sample: false, draft: false, body: "Two words.", minutes: 1 });
-    expect(note.date.toISOString()).toBe("2026-11-24T00:00:00.000Z");
-  });
-
-  it("names the file when the frontmatter is missing", () => {
-    expect(() => parseNote("oops", "Just text.")).toThrow("content/notes/oops.md has no frontmatter block");
-  });
-
-  it("names the file and the field when a value is wrong", () => {
-    expect(() => parseNote("oops", valid.replace("no: 7", "no: seven"))).toThrow(/content\/notes\/oops\.md[\s\S]*no/);
+  it("adds a reading time to the parsed file", () => {
+    expect(parseNote("a-title", valid)).toMatchObject({ slug: "a-title", no: 7, body: "Two words.", minutes: 1 });
   });
 });
 
-describe("the notes in content/notes", () => {
+describe("the notes in content/samples", () => {
   it("all parse, are numbered once each, and come newest first", async () => {
     const notes = await getNotes();
     expect(notes.length).toBeGreaterThan(0);
