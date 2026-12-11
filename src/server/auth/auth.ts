@@ -1,0 +1,100 @@
+import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { passkey } from "@better-auth/passkey";
+import { betterAuth } from "better-auth/minimal";
+
+import type { Database } from "@/db/database";
+import * as schema from "@/db/schema";
+
+import { findOrCreateOwner } from "./enrolment";
+import { enrolmentPlugin } from "./enrolment-plugin";
+
+export type AuthSettings = {
+  /** Signs session cookies. From BETTER_AUTH_SECRET. */
+  secret: string;
+  /** Lets the owner enrol the first passkey. From STUDIO_SETUP_TOKEN; unset once enrolled. */
+  setupToken: string | undefined;
+  /** The site's public address. Passkeys are bound to its host. */
+  siteUrl: string;
+  siteName: string;
+};
+
+export const SESSION_DAYS = 7;
+
+/** Sign-in and enrolment attempts allowed from one address inside the window. */
+export const ATTEMPTS_ALLOWED = 10;
+export const ATTEMPT_WINDOW_SECONDS = 15 * 60;
+
+const LIMITED_PATHS = [
+  "/enrolment/begin",
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+];
+
+/*
+  Sign-in for the one owner: passkeys only. There is no password, no email
+  link and no social sign-in, so none of those endpoints is switched on.
+  See docs/decisions/ADR-004-passkey-only-sign-in.md.
+  https://www.better-auth.com/docs/plugins/passkey
+*/
+export function createAuth(db: Database, settings: AuthSettings) {
+  const site = new URL(settings.siteUrl);
+  const secure = site.protocol === "https:";
+  return betterAuth({
+    appName: settings.siteName,
+    baseURL: site.origin,
+    basePath: "/api/auth",
+    secret: settings.secret,
+    trustedOrigins: [site.origin],
+    database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
+    session: {
+      expiresIn: SESSION_DAYS * 86_400,
+      // A session ends seven days after sign-in and is never extended by being used,
+      // so a copied cookie cannot be kept alive.
+      disableSessionRefresh: true,
+      // Every request checks the session row, so signing out or resetting takes effect at once.
+      cookieCache: { enabled: false },
+    },
+    // Managing passkeys and the owner's record from the browser is not part of this version.
+    // The route in front of this service refuses these too; this is the second lock.
+    disabledPaths: ["/passkey/delete-passkey", "/passkey/update-passkey", "/passkey/list-user-passkeys", "/update-user", "/delete-user"],
+    // Counted in the database: a counter in memory resets with every serverless instance and limits nothing.
+    // https://www.better-auth.com/docs/concepts/rate-limit
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 100,
+      customRules: Object.fromEntries(
+        LIMITED_PATHS.map((path) => [path, { window: ATTEMPT_WINDOW_SECONDS, max: ATTEMPTS_ALLOWED }]),
+      ),
+    },
+    advanced: {
+      cookiePrefix: "studio",
+      useSecureCookies: secure,
+    },
+    plugins: [
+      enrolmentPlugin({ db, setupToken: settings.setupToken, secure }),
+      passkey({
+        rpID: site.hostname,
+        rpName: settings.siteName,
+        origin: site.origin,
+        // The device must hold the passkey itself and must check who is using it (fingerprint, face or PIN).
+        // Without the first, a passkey could be enrolled that can never sign in, with enrolment then closed.
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        registration: {
+          // Nobody is signed in when the first passkey is enrolled. What stands in for a session is the
+          // ticket checked by the enrolment plugin, which runs before this.
+          requireSession: false,
+          resolveUser: async () => {
+            const owner = await findOrCreateOwner(db, { email: `owner@${site.hostname}`, name: settings.siteName });
+            return { id: owner.id, name: settings.siteName, displayName: settings.siteName };
+          },
+        },
+      }),
+    ],
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;

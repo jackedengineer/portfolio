@@ -221,13 +221,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the tables Better Auth and its passkey plugin need, configure Better Auth with the Drizzle adapter, and mount its route. Record the passkey-only decision.
 
 **Acceptance criteria:**
-- [ ] The second migration adds the sign-in, passkey and rate-limit tables
-- [ ] The session endpoint answers "no session" when signed out
-- [ ] The app refuses to start sign-in without `BETTER_AUTH_SECRET`
+- [x] The second migration adds the sign-in, passkey and rate-limit tables
+- [x] The session endpoint answers "no session" when signed out
+- [x] The app refuses to start sign-in without `BETTER_AUTH_SECRET`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth`
-- [ ] Manual check: `pnpm db:migrate` against a local Postgres
+- [x] Tests pass: `pnpm vitest run src/server/auth`
+- [x] Manual check: `pnpm db:migrate` against a local Postgres
 
 **Dependencies:** Task 9
 
@@ -244,12 +244,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Write the rule that decides whether a passkey may be enrolled, and connect it to the passkey plugin. The tests drive the real Better Auth handler.
 
 **Acceptance criteria:**
-- [ ] A wrong token, a missing token and an unset `STUDIO_SETUP_TOKEN` are each refused
-- [ ] Enrolment is refused once one passkey exists, even with the right token
-- [ ] The token is compared in constant time and appears in no log line or response
+- [x] A wrong token, a missing token and an unset `STUDIO_SETUP_TOKEN` are each refused
+- [x] Enrolment is refused once one passkey exists, even with the right token
+- [x] The token is compared in constant time and appears in no log line or response
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/enrolment.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/enrolment.test.ts`
 
 **Dependencies:** Task 10
 
@@ -264,13 +264,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `requireOwner()`, the guarded studio layout and a first studio page. Keep the studio out of search engines.
 
 **Acceptance criteria:**
-- [ ] Signed out, `/studio` and any page under it redirect to `/studio/sign-in`
-- [ ] `requireOwner()` rejects a missing, expired or forged session
-- [ ] Studio pages carry `noindex`, and `robots.txt` disallows `/studio`
+- [x] Signed out, `/studio` and any page under it redirect to `/studio/sign-in`
+- [x] `requireOwner()` rejects a missing, expired or forged session
+- [x] Studio pages carry `noindex`, and `robots.txt` disallows `/studio`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/session.test.ts`
-- [ ] Manual check: `curl -i /studio` signed out
+- [x] Tests pass: `pnpm vitest run src/server/auth/session.test.ts`
+- [x] Manual check: `curl -i /studio` signed out
 
 **Dependencies:** Task 11
 
@@ -283,20 +283,20 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 2a: after tasks 10 to 12
 
-- [ ] The abuse-case tests for enrolment and signed-out access pass
+- [x] The abuse-case tests for enrolment and signed-out access pass
 
 ## Task 13: Sign-in and setup pages
 
 **Description:** Build the two pages a signed-out owner sees: sign in with a passkey, and enrol the first passkey with the setup token. Add sign-out.
 
 **Acceptance criteria:**
-- [ ] The setup page enrols a passkey with the right token and lands in the studio
-- [ ] The sign-in page signs in with that passkey, and sign-out ends the session
-- [ ] Every failure shows a plain message, and the setup page says enrolment is closed once a passkey exists
+- [x] The setup page enrols a passkey with the right token and lands in the studio
+- [x] The sign-in page signs in with that passkey, and sign-out ends the session
+- [x] Every failure shows a plain message, and the setup page says enrolment is closed once a passkey exists
 
 **Verification:**
-- [ ] Manual check: both flows in Chromium with a virtual authenticator
-- [ ] Covered by the browser tests in task 15
+- [x] Manual check: both flows in Chromium with a virtual authenticator
+- [x] Covered by the browser tests in task 15
 
 **Dependencies:** Task 12
 
@@ -312,12 +312,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Limit the passkey endpoints to 10 attempts per 15 minutes, counted in the database.
 
 **Acceptance criteria:**
-- [ ] The eleventh attempt inside the window is refused
-- [ ] The count is stored in the database, not in memory
-- [ ] An attempt after the window passes is accepted again
+- [x] The eleventh attempt inside the window is refused
+- [x] The count is stored in the database, not in memory
+- [x] An attempt after the window passes is accepted again
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/rate-limit.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/rate-limit.test.ts`
 
 **Dependencies:** Task 13
 
@@ -331,12 +331,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add browser tests that use a virtual passkey, and a shared signed-in starting point for later tests.
 
 **Acceptance criteria:**
-- [ ] Enrol, sign out and sign in pass end to end
-- [ ] A wrong token and a second enrolment are refused in the browser
-- [ ] A studio change replayed without the session cookie is refused, and the cookie is `httpOnly` with `sameSite=lax`
+- [x] Enrol, sign out and sign in pass end to end
+- [x] A wrong token and a second enrolment are refused in the browser
+- [x] A signed-out POST to a studio address is redirected, and the cookie is `httpOnly` with `sameSite=lax` (replaying a real studio action without a cookie moves to task 18, where the first action exists)
 
 **Verification:**
-- [ ] `pnpm test:e2e`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 14
 
@@ -350,12 +350,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the script policy and, in production, strict transport security.
 
 **Acceptance criteria:**
-- [ ] Every response carries the headers listed in the spec
-- [ ] The public pages and the studio run with no policy violation in the console
-- [ ] Strict transport security is sent only in production
+- [x] Every response carries the headers listed in the spec
+- [x] The public pages and the studio run with no policy violation in the console
+- [x] Strict transport security is sent only in production
 
 **Verification:**
-- [ ] `pnpm test:e2e` (a headers test, and no console violations in any test)
+- [x] `pnpm test:e2e` (a headers test, and no console violations in any test)
 
 **Dependencies:** Task 15
 
@@ -369,12 +369,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `pnpm studio:reset`, which deletes every passkey and session so enrolment reopens.
 
 **Acceptance criteria:**
-- [ ] After the script, the enrolment rule allows one new passkey
-- [ ] Existing sessions stop working
-- [ ] The script prints what it removed and no secret
+- [x] After the script, the enrolment rule allows one new passkey
+- [x] Existing sessions stop working
+- [x] The script prints what it removed and no secret
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/reset.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/reset.test.ts`
 
 **Dependencies:** Task 16
 
@@ -398,6 +398,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 ## Task 18: Note list and new note
 
 **Description:** Show every note in the studio with its state, and add the button that creates a draft and opens it.
+
+From the module 2 review: the framework runs a server action by its id on any address, so the request-level guard does not cover one posted to `/` or `/studio/sign-in`. The browser test must post the create action's real id, with no session cookie, to an open address and see it refused.
 
 **Acceptance criteria:**
 - [ ] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none

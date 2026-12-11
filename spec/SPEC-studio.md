@@ -1,6 +1,6 @@
 # Spec: Studio V1
 
-Status: approved on 2026-11-26
+Status: approved on 2026-11-26. The Security section was tightened on 2026-12-11 after the review of module 2; see `docs/decisions/ADR-004-passkey-only-sign-in.md`.
 
 ## Objective
 
@@ -47,8 +47,9 @@ Correct any of these and the spec changes before any code does.
 
 Approving this spec approves a new sign-in flow and the storage of sign-in data (passkey public keys and sessions).
 
-- **Session cookie.** `httpOnly`, `secure` in production, `sameSite=lax`, seven-day lifetime. The signing secret comes from the environment and the app refuses to start without it.
-- **Setup token.** At least 32 characters, compared in constant time, never logged or returned. It works once, because enrolment closes when the first passkey exists. An environment variable cannot expire by itself, so the instructions say to remove it after enrolling.
+- **Session cookie.** `httpOnly`, `secure` in production, `sameSite=lax`. A session ends seven days after sign-in and is not extended by use. The signing secret comes from the environment. Without it the studio refuses every request; the public site and the build do not need it.
+- **Setup token.** At least 32 characters, compared in constant time, never logged, stored or returned. The browser posts it once, in a request body, and gets a five-minute ticket in return, so the token never appears in a URL or a database row. It works once, because enrolment closes when the first passkey exists. An environment variable cannot expire by itself, so the instructions say to remove it after enrolling.
+- **Sign-in endpoints.** Only the seven the studio calls are answered. A signed-in session cannot delete, rename or add a passkey. Requests from other sites are refused before they are counted.
 - **Rate limits.** Sign-in and enrolment allow 10 attempts per 15 minutes, counted in the database so the limit holds on serverless hosting.
 - **Server actions.** Each one checks the session, parses its input and returns a generic error. No stack trace reaches the browser.
 - **Note content.** Never evaluated. Raw HTML in Markdown is dropped, as it is today.

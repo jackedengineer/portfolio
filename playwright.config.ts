@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { E2E_SECRET, E2E_SETUP_TOKEN } from "./e2e/data";
+
 const PORT = 3210;
 
 const databaseUrl = process.env.E2E_DATABASE_URL;
@@ -24,7 +26,11 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL: `http://localhost:${PORT}`, trace: "off" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    // Enrols the owner's passkey once and saves the signed-in session for the other tests.
+    { name: "enrol", testMatch: "**/auth.setup.ts", use: { ...devices["Desktop Chrome"] } },
+    { name: "chromium", dependencies: ["enrol"], use: { ...devices["Desktop Chrome"] } },
+  ],
   webServer: {
     command: `pnpm e2e:prepare && pnpm build && pnpm exec next start -p ${PORT}`,
     url: `http://localhost:${PORT}`,
@@ -35,6 +41,9 @@ export default defineConfig({
       DATABASE_URL: databaseUrl,
       NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
       NEXT_TELEMETRY_DISABLED: "1",
+      // Test-only values. They guard nothing but the throwaway database above.
+      BETTER_AUTH_SECRET: E2E_SECRET,
+      STUDIO_SETUP_TOKEN: E2E_SETUP_TOKEN,
     },
   },
 });

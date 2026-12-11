@@ -1,20 +1,14 @@
 import type { NextConfig } from "next";
 
+import { securityHeaders } from "./src/server/security-headers";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The two settings below are adopted together. https://nextjs.org/docs/app/guides/incremental-static-regeneration-cache-components
   cacheComponents: true,
   partialPrefetching: true,
   async headers() {
-    return [{
-      source: "/(.*)",
-      headers: [
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-        { key: "X-Frame-Options", value: "DENY" },
-        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-      ],
-    }];
+    return [{ source: "/(.*)", headers: securityHeaders({ production: process.env.NODE_ENV === "production" }) }];
   },
   async rewrites() {
     // Every note has a plain Markdown twin at the same address plus ".md".
