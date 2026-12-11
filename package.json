@@ -14,7 +14,12 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
+    "e2e:prepare": "tsx e2e/prepare.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.28",
@@ -48,6 +53,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.0",
+    "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/hast": "3.0.5",
     "@types/mdast": "4.0.4",

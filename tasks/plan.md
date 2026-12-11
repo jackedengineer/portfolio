@@ -58,27 +58,27 @@ Every other library pattern is checked against its documentation in the task tha
 
 ### Module 1: `content-store` (branch `feature/content-store`)
 
-- [ ] Task 1: Database client, environment check and test database
-- [ ] Task 2: Notes schema and first migration
-- [ ] Task 3: Create, publish and read notes in the repository
+- [x] Task 1: Database client, environment check and test database
+- [x] Task 2: Notes schema and first migration
+- [x] Task 3: Create, publish and read notes in the repository
 
 #### Checkpoint 1a
 
-- [ ] `pnpm check` passes and the repository tests run against the real migration
+- [x] `pnpm check` passes and the repository tests run against the real migration
 
-- [ ] Task 4: Seed the sample notes
-- [ ] Task 5: Home page and notes index read from the database
-- [ ] Task 6: Note page and its Markdown copy read from the database
-- [ ] Task 7: Feed, sitemap and `llms.txt` read from the database
-- [ ] Task 8: Browser test setup with a real Postgres
-- [ ] Task 9: CI on pull requests
+- [x] Task 4: Seed the sample notes
+- [x] Task 5: Home page and notes index read from the database
+- [x] Task 6: Note page and its Markdown copy read from the database
+- [x] Task 7: Feed, sitemap and `llms.txt` read from the database
+- [x] Task 8: Browser test setup with a real Postgres
+- [x] Task 9: CI on pull requests
 
 #### Checkpoint 1: module complete
 
-- [ ] Success criteria 1 and 8 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Code review and security review agents have reported and their required findings are fixed
-- [ ] Pull request 1 is open
+- [x] Success criteria 1 and 8 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Code review and security review agents have reported and their required findings are fixed
+- [x] Pull request 1 is open
 
 ### Module 2: `owner-auth` (branch `feature/owner-auth`)
 

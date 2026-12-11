@@ -1,11 +1,9 @@
-import { getNotes } from "@/lib/notes";
+import { publishedNotes } from "@/server/notes/public";
 import { projects, site } from "@content/site";
-
-export const dynamic = "force-static";
 
 /* A plain index for language models: what the site is, and where each note's Markdown lives. */
 export async function GET() {
-  const notes = await getNotes();
+  const notes = await publishedNotes();
   const text = `# ${site.name}
 
 > ${site.description}

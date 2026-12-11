@@ -13,13 +13,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add a reader that validates the environment, the `pg` client behind one `Database` type, and a helper that gives a test an in-memory database with the migrations applied. Record why the project uses Drizzle with `pg`.
 
 **Acceptance criteria:**
-- [ ] Reading the environment without `DATABASE_URL`, or with a secret shorter than 32 characters, throws an error that names the variable
-- [ ] A test obtains an in-memory database and runs a query through the `Database` type
-- [ ] No file outside `src/db/` imports `pg` or PGlite
+- [x] Reading the environment without `DATABASE_URL`, or with a secret shorter than 32 characters, throws an error that names the variable
+- [x] A test obtains an in-memory database and runs a query through the `Database` type
+- [x] No file outside `src/db/` imports `pg` or PGlite
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/env.test.ts src/db`
-- [ ] `pnpm check`
+- [x] Tests pass: `pnpm vitest run src/server/env.test.ts src/db`
+- [x] `pnpm check`
 
 **Dependencies:** None
 
@@ -35,13 +35,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Define the `note`, `revision` and `redirect` tables, generate the first migration, and add the database commands. Record the working copy and revision model.
 
 **Acceptance criteria:**
-- [ ] `pnpm db:migrate` creates the three tables on an empty Postgres, and running it again changes nothing
-- [ ] The database refuses a note that points at a published revision but has no entry number
-- [ ] Two notes cannot share an address or an entry number
+- [x] `pnpm db:migrate` creates the three tables on an empty Postgres, and running it again changes nothing
+- [x] The database refuses a note that points at a published revision but has no entry number
+- [x] Two notes cannot share an address or an entry number
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/db/schema.test.ts`
-- [ ] Manual check: `pnpm db:migrate` twice against a local Postgres 16
+- [x] Tests pass: `pnpm vitest run src/db/schema.test.ts`
+- [x] Manual check: `pnpm db:migrate` twice against a local Postgres 16
 
 **Dependencies:** Task 1
 
@@ -58,12 +58,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add the smallest repository path that proves the model: create a note, publish it, and read it the way the public site will. Includes generating an address from a title.
 
 **Acceptance criteria:**
-- [ ] Publishing stores a revision and assigns the next entry number, and two publishes never get the same number
-- [ ] The public reads return only published notes, newest number first, with the published revision's text
-- [ ] A draft's address returns nothing from the public reads
+- [x] Publishing stores a revision and assigns the next entry number, and two publishes never get the same number
+- [x] The public reads return only published notes, newest number first, with the published revision's text
+- [x] A draft's address returns nothing from the public reads
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
 
 **Dependencies:** Task 2
 
@@ -75,21 +75,21 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 1a: after tasks 1 to 3
 
-- [ ] `pnpm check` passes
-- [ ] Repository tests run against the real migration, not a hand-written schema
+- [x] `pnpm check` passes
+- [x] Repository tests run against the real migration, not a hand-written schema
 
 ## Task 4: Seed the sample notes
 
 **Description:** Move the four Markdown files to `content/samples/` and add `pnpm db:seed`, which loads them as published sample notes. The frontmatter parser moves with them.
 
 **Acceptance criteria:**
-- [ ] On an empty migrated database the command creates four published notes with their numbers, dates and the sample mark
-- [ ] Running it a second time changes nothing
-- [ ] It refuses to run when `NODE_ENV` is `production`
+- [x] On an empty migrated database the command creates four published notes with their numbers, dates and the sample mark
+- [x] Running it a second time changes nothing
+- [x] It refuses to run when `NODE_ENV` is `production`
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes/seed.test.ts`
-- [ ] Manual check: run it twice against a local Postgres and compare row counts
+- [x] Tests pass: `pnpm vitest run src/server/notes/seed.test.ts`
+- [x] Manual check: run it twice against a local Postgres and compare row counts
 
 **Dependencies:** Task 3
 
@@ -105,13 +105,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Turn on Cache Components, add cached public reads tagged `notes`, and switch the home page and the notes index to them. Record the caching decision.
 
 **Acceptance criteria:**
-- [ ] With a seeded database both pages list the four notes exactly as they do today
-- [ ] With an empty database both pages show their empty state and `pnpm build` passes
-- [ ] Neither page reads `content/` any more
+- [x] With a seeded database both pages list the four notes exactly as they do today
+- [x] With an empty database both pages show their empty state and `pnpm build` passes
+- [x] Neither page reads `content/` any more
 
 **Verification:**
-- [ ] Build succeeds: `pnpm build` against a seeded and an empty database
-- [ ] Manual check: screenshots of both pages match the current ones
+- [x] Build succeeds: `pnpm build` against a seeded and an empty database
+- [x] Manual check: screenshots of both pages match the current ones
 
 **Dependencies:** Task 4
 
@@ -128,13 +128,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Switch the note page and the `.md` route to the cached reads. This task starts by building against an empty database, which settles the first risk in the plan.
 
 **Acceptance criteria:**
-- [ ] A published note's page and `.md` copy render as they do today
-- [ ] A draft's address and an unknown address return "not found" for both
-- [ ] `pnpm build` passes with no published notes, and ADR-003 says how
+- [x] A published note's page and `.md` copy render as they do today
+- [x] A draft's address and an unknown address return "not found" for both
+- [x] `pnpm build` passes with no published notes, and ADR-003 says how
 
 **Verification:**
-- [ ] Build succeeds: `pnpm build` against a seeded and an empty database
-- [ ] Manual check: `curl -i` a published address, a draft address and each `.md` copy
+- [x] Build succeeds: `pnpm build` against a seeded and an empty database
+- [x] Manual check: `curl -i` a published address, a draft address and each `.md` copy
 
 **Dependencies:** Task 5
 
@@ -150,13 +150,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Switch the remaining public outputs to the cached reads and delete the file loader.
 
 **Acceptance criteria:**
-- [ ] The feed, the sitemap and `llms.txt` list exactly the published notes
-- [ ] `src/lib/notes.ts` no longer reads files, and nothing imports a file reader at request time
-- [ ] The formatting helpers the pages use keep their tests
+- [x] The feed, the sitemap and `llms.txt` list exactly the published notes
+- [x] `src/lib/notes.ts` no longer reads files, and nothing imports a file reader at request time
+- [x] The formatting helpers the pages use keep their tests
 
 **Verification:**
-- [ ] Tests pass: `pnpm check`
-- [ ] Manual check: `curl` each output against a seeded database
+- [x] Tests pass: `pnpm check`
+- [x] Manual check: `curl` each output against a seeded database
 
 **Dependencies:** Task 6
 
@@ -171,12 +171,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add Playwright with a setup step that creates an empty database, migrates, seeds, builds and starts the site. Add the first browser tests for the public pages.
 
 **Acceptance criteria:**
-- [ ] `pnpm test:e2e` passes from an empty database with one command
-- [ ] A test opens the home page, a note and its `.md` copy
-- [ ] A test confirms a draft's address returns "not found"
+- [x] `pnpm test:e2e` passes from an empty database with one command
+- [x] A test opens the home page, a note and its `.md` copy
+- [x] A test confirms a draft's address returns "not found"
 
 **Verification:**
-- [ ] `pnpm test:e2e` against a local Postgres 16
+- [x] `pnpm test:e2e` against a local Postgres 16
 
 **Dependencies:** Task 7
 
@@ -191,12 +191,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add a GitHub Actions workflow that runs the checks, the build and the browser tests against a Postgres 16 service.
 
 **Acceptance criteria:**
-- [ ] The workflow runs on every pull request and on pushes to `main`
-- [ ] It uses throwaway test values only, and no repository secret
-- [ ] It finishes in under ten minutes
+- [x] The workflow runs on every pull request and on pushes to `main`
+- [x] It uses throwaway test values only, and no repository secret
+- [x] It finishes in under ten minutes
 
 **Verification:**
-- [ ] Manual check: the run on pull request 1 is green
+- [x] Manual check: the run on pull request 1 is green
 
 **Dependencies:** Task 8
 
@@ -207,10 +207,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 1: module `content-store` complete
 
-- [ ] Success criteria 1 and 8 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Code review and security review agents have reported, and required findings are fixed
-- [ ] Pull request 1 is open
+- [x] Success criteria 1 and 8 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Code review and security review agents have reported, and required findings are fixed
+- [x] Pull request 1 is open (number 2 on GitHub)
 
 ---
 
@@ -421,6 +421,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Description:** Add the save path: parse the input, write it only if the note's version still matches, and log one line.
 
+From the module 1 review: Drizzle's error message for a failed query includes its parameters, which here means note text. Log the Postgres error code and the operation name, never the message.
+
 **Acceptance criteria:**
 - [ ] A save with the current version stores the fields and raises the version by one
 - [ ] A save with an old version is refused and the stored text is unchanged
@@ -606,6 +608,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 ## Task 26: Publish and republish from the studio
 
 **Description:** Add the publish action and the bar that shows a note's state. Publishing refreshes the `notes` cache tag.
+
+From the module 1 review: the browser test must visit a draft's address before publishing it, because the framework stores that "not found" answer. Publishing text that has not changed must not add a revision or move the updated date.
 
 **Acceptance criteria:**
 - [ ] Within five seconds of publishing, the note page, the notes index, the home page, the feed, the sitemap, `llms.txt` and the `.md` copy show the note

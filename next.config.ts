@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The two settings below are adopted together. https://nextjs.org/docs/app/guides/incremental-static-regeneration-cache-components
+  cacheComponents: true,
+  partialPrefetching: true,
   async headers() {
     return [{
       source: "/(.*)",

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { NoteRow } from "@/components/note-row";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { getNotes } from "@/lib/notes";
+import { publishedNotes } from "@/server/notes/public";
 
 export const metadata: Metadata = {
   title: "Notes",
@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NotesPage() {
-  const notes = await getNotes();
+  const notes = await publishedNotes();
 
   return (
     <>
