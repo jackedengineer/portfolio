@@ -37,18 +37,22 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string; s
   const loadedVersion = useRef(note.version);
 
   useEffect(() => {
-    const created = createAutosave<DraftFields>({
+    /*
+      Made once and kept. The framework hides a page that is left and shows the
+      same page again on the way back, text and all, running this effect anew.
+      A new autosave would start from the version the page loaded with, and
+      every save after the return would be refused as out of date.
+      https://nextjs.org/docs/app/guides/preserving-ui-state
+    */
+    const current = (autosave.current ??= createAutosave<DraftFields>({
       version: loadedVersion.current,
       save: (baseVersion, fields) => send(note.id, baseVersion, fields),
       onState: setState,
       onSaved: ({ slug, state }) => setStored({ slug, state }),
-    });
-    autosave.current = created;
+    }));
     return () => {
-      // Leaving the page: send what is waiting. The answer has nowhere to go, so stop listening.
-      void created.saveNow();
-      created.stop();
-      autosave.current = null;
+      // Hidden or gone: send what is waiting. It keeps trying in the background until the text is stored.
+      void current.saveNow();
     };
   }, [note.id]);
 

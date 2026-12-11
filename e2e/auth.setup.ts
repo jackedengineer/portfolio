@@ -1,6 +1,6 @@
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 
-import { E2E_SETUP_TOKEN, OWNER_STATE } from "./data";
+import { DRAFT_TITLE, E2E_SETUP_TOKEN, OWNER_STATE } from "./data";
 
 /*
   The whole sign-in story, in order, on one page with one virtual passkey
@@ -104,9 +104,20 @@ test("signing out ends the session on the server, not just in this browser", asy
   const kept = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   expect((await request.get("/studio", { headers: { cookie: kept }, maxRedirects: 0 })).status()).toBe(200);
 
+  // A draft is opened first, so the browser holds a studio page with unpublished text in it.
   await page.goto("/studio");
+  await page.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
+  await page.getByRole("link", { name: "All notes" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
+
+  // The framework keeps pages that were left. Signing out has to drop them, so Back cannot show one again.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/studio\/sign-in$/);
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+  expect(await page.evaluate((title) => document.body.innerHTML.includes(title), DRAFT_TITLE)).toBe(false);
+
   await page.goto("/studio");
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
 

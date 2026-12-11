@@ -90,6 +90,8 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const opened = useRef({ initialText, onChange });
+  /** The text, cursor and undo history as they were when the page was last hidden. */
+  const kept = useRef<EditorState | null>(null);
   useEffect(() => {
     opened.current.onChange = onChange;
   }, [onChange]);
@@ -98,27 +100,35 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
     if (!host.current) return;
     const created = new EditorView({
       parent: host.current,
-      state: EditorState.create({
-        doc: opened.current.initialText,
-        extensions: [
-          history(),
-          keys,
-          markdown(),
-          syntaxHighlighting(marks),
-          look,
-          EditorView.lineWrapping,
-          placeholder("Write the note in Markdown."),
-          EditorView.contentAttributes.of({
-            "aria-labelledby": labelledBy,
-            "aria-multiline": "true",
-            spellcheck: "true",
-            autocapitalize: "sentences",
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) opened.current.onChange(update.state.doc.toString());
-          }),
-        ],
-      }),
+      /*
+        The framework hides a page that is left and shows the same page again on
+        the way back. The editor is taken down while hidden and put back exactly
+        as it was, not as the page first loaded it.
+        https://nextjs.org/docs/app/guides/preserving-ui-state
+      */
+      state:
+        kept.current ??
+        EditorState.create({
+          doc: opened.current.initialText,
+          extensions: [
+            history(),
+            keys,
+            markdown(),
+            syntaxHighlighting(marks),
+            look,
+            EditorView.lineWrapping,
+            placeholder("Write the note in Markdown."),
+            EditorView.contentAttributes.of({
+              "aria-labelledby": labelledBy,
+              "aria-multiline": "true",
+              spellcheck: "true",
+              autocapitalize: "sentences",
+            }),
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) opened.current.onChange(update.state.doc.toString());
+            }),
+          ],
+        }),
     });
     view.current = created;
     // A click on a label focuses a form field by itself, but not an editor like this one.
@@ -127,6 +137,7 @@ export default function MarkdownEditor({ initialText, labelledBy, onChange }: Pr
     label?.addEventListener("click", focus);
     return () => {
       label?.removeEventListener("click", focus);
+      kept.current = created.state;
       created.destroy();
       view.current = null;
     };

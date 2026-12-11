@@ -73,7 +73,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
   /** What the half beside the editor holds. */
   const [side, setSide] = useState<"preview" | "history">("preview");
   const { state, stored, edit, saveNow, unsaved, version, stop } = useAutosave(note);
-  /** Set when the owner has chosen to leave, so the browser's own question is not asked as well. */
+  /** Set when the page is about to be loaded again on purpose, so the browser's own question is not asked as well. */
   const leaving = useRef(false);
 
   function change(patch: Partial<DraftFields>) {
@@ -113,8 +113,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
     async function leaveFor(href: string) {
       await saveNow();
       if (unsaved() && !window.confirm(LEAVE_QUESTION)) return;
-      leaving.current = true;
-      stop();
+      // The page is hidden, not thrown away, and keeps trying to save: Back finds the text still here.
       router.push(href);
     }
     function onClick(event: MouseEvent) {
@@ -129,7 +128,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
     }
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [router, saveNow, stop, unsaved]);
+  }, [router, saveNow, unsaved]);
 
   function onKeyDown(event: KeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {

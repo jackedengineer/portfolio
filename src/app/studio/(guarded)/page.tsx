@@ -1,5 +1,6 @@
 import { NoteList } from "@/components/studio/note-list";
 import { SignOutButton } from "@/components/studio/passkey-forms";
+import { RefreshOnReturn } from "@/components/studio/refresh-on-return";
 import { StudioFrame } from "@/components/studio/studio-frame";
 import { getDb } from "@/db/client";
 import { requireOwner } from "@/server/auth/session";
@@ -25,6 +26,7 @@ export default async function StudioPage() {
         </>
       }
     >
+      <RefreshOnReturn />
       <NoteList notes={notes} />
     </StudioFrame>
   );
