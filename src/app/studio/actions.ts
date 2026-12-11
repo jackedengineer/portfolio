@@ -1,7 +1,8 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { revalidateTag, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import { getDb } from "@/db/client";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
@@ -167,13 +168,37 @@ export async function deleteNoteAction(input: unknown): Promise<DeleteOutcome> {
   }
 }
 
-/*
-  The three actions below change what readers see. Each one that succeeds
-  refreshes the tag every cached public read carries, so the note page, the
-  lists, the feed, the sitemap and the Markdown copy are all rebuilt on their
-  next request, with no deploy.
-  https://nextjs.org/docs/app/api-reference/functions/updateTag
-*/
+/** How long after a change the public pages are told to rebuild a second and a third time, in milliseconds. */
+const REFRESH_AGAIN_AFTER = [2_000, 6_000];
+
+/**
+ * Tell every cached public read to rebuild: the note page, the lists, the
+ * feed, the sitemap and the Markdown copy all carry the one tag. Each is
+ * rebuilt on its next request, with no deploy.
+ *
+ * Once is not enough. A page that was being rebuilt at the moment of the
+ * change read the note as it was, and is stored when it finishes: after the
+ * refresh, so it looks newer than the change it missed. The browser tests
+ * found this as a note that stayed public after it was unpublished. So the
+ * pages are refreshed again, after the response, once such a rebuild has had
+ * time to finish. The last refresh comes later than the four seconds a render
+ * is allowed, and a rebuild that starts after the change reads the new state.
+ * https://nextjs.org/docs/app/api-reference/functions/updateTag
+ * https://nextjs.org/docs/app/api-reference/functions/revalidateTag
+ * https://nextjs.org/docs/app/api-reference/functions/after
+ */
+function refreshPublicPages() {
+  updateTag(NOTES_TAG);
+  after(async () => {
+    let waited = 0;
+    for (const at of REFRESH_AGAIN_AFTER) {
+      await new Promise((resolve) => setTimeout(resolve, at - waited));
+      waited = at;
+      // Nothing stale may be served meanwhile: the next request waits for the rebuild.
+      revalidateTag(NOTES_TAG, { expire: 0 });
+    }
+  });
+}
 
 /** Make the note's stored text public. The editor saves first, so the version it names is the text on screen. */
 export async function publishAction(input: unknown): Promise<PublishOutcome> {
@@ -204,7 +229,7 @@ export async function publishAction(input: unknown): Promise<PublishOutcome> {
       logEvent("note.publish", { note: id, outcome: result.reason });
       return result.reason === "incomplete" ? { status: "incomplete", missing: result.missing } : { status: result.reason };
     }
-    updateTag(NOTES_TAG);
+    refreshPublicPages();
     logEvent("note.publish", { note: id, outcome: "published", no: result.no });
     return { status: "published", no: result.no };
   } catch (error) {
@@ -223,7 +248,7 @@ export async function unpublishAction(input: unknown): Promise<UnpublishOutcome>
   try {
     const result = await unpublishNote(getDb(), id);
     const outcome = result.ok ? "unpublished" : result.reason;
-    if (result.ok) updateTag(NOTES_TAG);
+    if (result.ok) refreshPublicPages();
     logEvent("note.unpublish", { note: id, outcome });
     return { status: outcome };
   } catch (error) {
@@ -247,7 +272,7 @@ export async function changeAddressAction(input: unknown): Promise<AddressOutcom
     const result = await changeAddress(getDb(), { id, slug });
     logEvent("note.address", { note: id, outcome: result.ok ? "moved" : result.reason });
     if (!result.ok) return { status: result.reason };
-    updateTag(NOTES_TAG);
+    refreshPublicPages();
     return { status: "moved", slug: result.slug };
   } catch (error) {
     logEvent("note.address", { note: id, outcome: "failed", code: errorCode(error) });

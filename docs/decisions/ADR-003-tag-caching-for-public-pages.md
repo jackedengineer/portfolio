@@ -10,7 +10,7 @@ Notes now live in a database, but readers should still get prebuilt pages, and a
 
 ## Decision
 
-Turn on Next.js Cache Components with Partial Prefetching. Every public read goes through a function in `src/server/notes/public.ts` marked `'use cache'` and tagged `notes`. Cached data is refreshed hourly and never served when it is more than a day old. Publishing, unpublishing and moving a note call `updateTag("notes")`.
+Turn on Next.js Cache Components with Partial Prefetching. Every public read goes through a function in `src/server/notes/public.ts` marked `'use cache'` and tagged `notes`. Cached data is refreshed every five minutes and never served when it is more than a day old. Publishing, unpublishing and moving a note call `updateTag("notes")`, and refresh the tag twice more shortly after (ADR-007 says why).
 
 One tag covers everything. With tens of notes, finer tags would save nothing and add ways to forget one.
 
@@ -37,6 +37,6 @@ Found by building, and each fixed the way its documentation says:
 ## Consequences
 
 - `pnpm build` needs a reachable database.
-- A change made straight in the database shows within the hour. Changes made through the studio show at once. A deploy clears the cache entirely.
+- A change made straight in the database shows within five minutes of the next visit. The lifetime was an hour until module 4, when it became the backstop for a refresh that is cut short as well. Changes made through the studio show at once. A deploy clears the cache entirely.
 - The framework stores the "not found" answer for each address it is asked for, tagged `notes`. Publishing a note at that address refreshes the tag and replaces it.
 - The Markdown copy at `/notes/<slug>.md` is rendered per request from cached data. It is plain text, so that costs nothing worth prebuilding.

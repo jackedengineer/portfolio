@@ -29,12 +29,19 @@ const { Redirected, session, database, cache } = vi.hoisted(() => {
     Redirected,
     session: { owner: null as { id: string } | null },
     database: { current: null as Database | null, asked: 0 },
-    /** The cache tags the actions asked the framework to refresh. */
-    cache: { refreshed: [] as string[] },
+    /**
+     * The cache tags the actions asked the framework to refresh at once, the
+     * work they left for after the response, and the refreshes that work made.
+     */
+    cache: { refreshed: [] as string[], afterwards: [] as (() => Promise<void>)[], refreshedLater: [] as unknown[][] },
   };
 });
 
-vi.mock("next/cache", () => ({ updateTag: (tag: string) => cache.refreshed.push(tag) }));
+vi.mock("next/cache", () => ({
+  updateTag: (tag: string) => cache.refreshed.push(tag),
+  revalidateTag: (...args: unknown[]) => cache.refreshedLater.push(args),
+}));
+vi.mock("next/server", () => ({ after: (work: () => Promise<void>) => cache.afterwards.push(work) }));
 
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -59,6 +66,8 @@ describe("the studio's actions", async () => {
     await emptyTables(db);
     database.asked = 0;
     cache.refreshed = [];
+    cache.afterwards = [];
+    cache.refreshedLater = [];
     session.owner = null;
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -411,6 +420,59 @@ describe("the studio's actions", async () => {
         expect(await actions.publishAction(input)).toEqual({ status: "invalid" });
         expect(database.asked).toBe(0);
       });
+    });
+
+    /*
+      A public page that was being rebuilt when the change landed is stored
+      after the refresh, holding the note as it was. Found in the browser tests:
+      a note unpublished at that moment stayed public. So each change refreshes
+      the pages again once any such rebuild has had time to finish.
+    */
+    it.each([
+      ["publishing", (id: string) => actions.publishAction({ id, baseVersion: 2 })],
+      ["unpublishing", (id: string) => actions.unpublishAction({ id })],
+      ["moving", (id: string) => actions.changeAddressAction({ id, address: "elsewhere" })],
+    ])("%s refreshes the public pages again a little later, when a rebuild caught mid-change has finished", async (_name, run) => {
+      // Public, with a change waiting, so that each of the three has something to do.
+      const note = await writtenNote();
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await saveDraft(db, {
+        id: note.id,
+        baseVersion: 1,
+        fields: { title: TITLE, summary: "A summary.", topic: null, project: null, body: "Changed." },
+      });
+      session.owner = { id: "owner" };
+      vi.useFakeTimers();
+      try {
+        expect((await run(note.id)).status).toMatch(/^(published|unpublished|moved)$/);
+        expect(cache.refreshed).toEqual(["notes"]);
+        expect(cache.afterwards).toHaveLength(1);
+        expect(cache.refreshedLater).toEqual([]);
+
+        const later = cache.afterwards[0]();
+        await vi.advanceTimersByTimeAsync(1_900);
+        expect(cache.refreshedLater).toEqual([]);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(cache.refreshedLater).toEqual([["notes", { expire: 0 }]]);
+        // The last one comes after four seconds, the longest a render is allowed to take.
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(cache.refreshedLater).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(2_000);
+        await later;
+        expect(cache.refreshedLater).toEqual([
+          ["notes", { expire: 0 }],
+          ["notes", { expire: 0 }],
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("leaves nothing for later when nothing changed for readers", async () => {
+      session.owner = { id: "owner" };
+      await actions.unpublishAction({ id: gone });
+      await actions.publishAction({ id: gone, baseVersion: 1 });
+      expect(cache.afterwards).toEqual([]);
     });
 
     describe("unpublishAction", () => {

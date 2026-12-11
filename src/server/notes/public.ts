@@ -12,13 +12,14 @@ import type { PublishedNote } from "./types";
 
 /*
   What readers see is cached and tagged, so a page costs no query until a note
-  is published, unpublished or moved. The lifetime is a backstop for a change
-  made straight in the database, which no tag refresh would announce: such a
-  change shows within the hour, and nothing older than a day is ever served.
+  is published, unpublished or moved. The lifetime is a backstop for whatever
+  a tag refresh misses: a change made straight in the database, or a refresh
+  cut short by the server stopping. Such a change shows within five minutes
+  of the next visit, and nothing older than a day is ever served.
   https://nextjs.org/docs/app/api-reference/directives/use-cache
   https://nextjs.org/docs/app/api-reference/functions/cacheLife
 */
-const LIFETIME = { stale: 300, revalidate: 3600, expire: 86_400 };
+const LIFETIME = { stale: 300, revalidate: 300, expire: 86_400 };
 
 export async function publishedNotes(): Promise<PublishedNote[]> {
   "use cache";
