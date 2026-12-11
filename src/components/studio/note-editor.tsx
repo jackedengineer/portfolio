@@ -1,12 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/input";
 import type { DraftFields, EditableNote } from "@/server/notes/types";
 
 import { StateChip } from "./note-list";
+import { Preview } from "./preview";
 import { SaveProblem, SaveStatus } from "./save-status";
 import { useAutosave } from "./use-autosave";
 
@@ -25,7 +36,15 @@ function useHydrated() {
   );
 }
 
-export function NoteEditor({ note, projects }: { note: EditableNote; projects: string[] }) {
+type Props = {
+  note: EditableNote;
+  /** The names a note can be filed under. */
+  projects: string[];
+  /** The note's text, rendered on the server for the preview's first showing. */
+  preview: ReactNode;
+};
+
+export function NoteEditor({ note, projects, preview }: Props) {
   const id = useId();
   const router = useRouter();
   const hydrated = useHydrated();
@@ -37,6 +56,8 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
     body: note.body,
   });
   const [copied, setCopied] = useState(false);
+  /** Which half is on screen where there is room for one. A wide screen shows both and ignores this. */
+  const [view, setView] = useState<"write" | "preview">("write");
   const { state, stored, edit, saveNow, unsaved, stop } = useAutosave(note);
   /** Set when the owner has chosen to leave, so the browser's own question is not asked as well. */
   const leaving = useRef(false);
@@ -122,104 +143,123 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
     editor loads.
   */
   const standIn = <div className="input textarea editor-body whitespace-pre-wrap">{fields.body}</div>;
-  const shownState = note.state === "published" && stored.version !== note.version ? "changed" : note.state;
 
   return (
     <div className="flex flex-col gap-6" onKeyDown={onKeyDown}>
       <div className="editor-bar">
-        <StateChip state={shownState} />
+        <StateChip state={stored.state} />
+        <div role="group" aria-label="Show" className="flex gap-1 lg:hidden">
+          {(["write", "preview"] as const).map((half) => (
+            <button
+              key={half}
+              type="button"
+              className="tool"
+              aria-pressed={view === half}
+              onClick={() => setView(half)}
+            >
+              {half === "write" ? "Write" : "Preview"}
+            </button>
+          ))}
+        </div>
         <SaveStatus state={state} />
       </div>
 
       <SaveProblem state={state} onRetry={() => void saveNow()} onCopy={() => void copyText()} onDiscard={discard} copied={copied} />
 
-      <div className="field">
-        <label htmlFor={`${id}-title`}>Title</label>
-        <input
-          id={`${id}-title`}
-          className="input editor-title"
-          value={fields.title}
-          maxLength={TITLE_LIMIT}
-          readOnly={!hydrated}
-          autoComplete="off"
-          aria-describedby={`${id}-address`}
-          onChange={(event) => change({ title: event.target.value })}
-        />
-        <p id={`${id}-address`} className="hint">
-          Address: <span className="font-mono break-all text-ink">/notes/{stored.slug}</span>.
-          {note.no === null && <> It follows the title until the note is first published.</>}
-        </p>
-      </div>
-
-      <div className="field">
-        <label htmlFor={`${id}-summary`}>Summary</label>
-        <textarea
-          id={`${id}-summary`}
-          className="input textarea"
-          rows={2}
-          value={fields.summary}
-          maxLength={SUMMARY_LIMIT}
-          readOnly={!hydrated}
-          aria-describedby={`${id}-summary-hint`}
-          onChange={(event) => change({ summary: event.target.value.replace(/[\r\n]+/g, " ") })}
-        />
-        <p id={`${id}-summary-hint`} className="hint">
-          One or two sentences. Shown under the title, in the feed and to search engines.
-        </p>
-      </div>
-
-      <div className="grid gap-6 sm:grid-cols-2">
-        <div className="field">
-          <label htmlFor={`${id}-topic`}>Topic</label>
-          <input
-            id={`${id}-topic`}
-            className="input"
-            value={fields.topic ?? ""}
-            maxLength={LABEL_LIMIT}
-            readOnly={!hydrated}
-            autoComplete="off"
-            onChange={(event) => change({ topic: event.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-project`}>Project</label>
-          <select
-            id={`${id}-project`}
-            className="input"
-            value={fields.project ?? ""}
-            disabled={!hydrated}
-            onChange={(event) => change({ project: event.target.value === "" ? null : event.target.value })}
-          >
-            <option value="">None</option>
-            {/* A project that is no longer on the site stays selectable, so saving does not drop it. */}
-            {[...new Set([...projects, ...(fields.project ? [fields.project] : [])])].map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="field">
-        <label id={`${id}-body-label`}>Text</label>
-        <Suspense fallback={standIn}>
-          {hydrated ? (
-            <MarkdownEditor
-              initialText={note.body}
-              labelledBy={`${id}-body-label`}
-              onChange={(body) => changeRef.current({ body })}
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2 lg:items-start">
+        <div className={`flex min-w-0 flex-col gap-6 ${view === "write" ? "" : "max-lg:hidden"}`}>
+          <div className="field">
+            <label htmlFor={`${id}-title`}>Title</label>
+            <input
+              id={`${id}-title`}
+              className="input editor-title"
+              value={fields.title}
+              maxLength={TITLE_LIMIT}
+              readOnly={!hydrated}
+              autoComplete="off"
+              aria-describedby={`${id}-address`}
+              onChange={(event) => change({ title: event.target.value })}
             />
-          ) : (
-            standIn
-          )}
-        </Suspense>
-        {tooLong && (
-          <p id={`${id}-body-problem`} className="notice-error">
-            The text is {fields.body.length.toLocaleString("en")} characters long. The most that can be saved is{" "}
-            {BODY_LIMIT.toLocaleString("en")}.
-          </p>
-        )}
+            <p id={`${id}-address`} className="hint">
+              Address: <span className="font-mono break-all text-ink">/notes/{stored.slug}</span>.
+              {note.no === null && <> It follows the title until the note is first published.</>}
+            </p>
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${id}-summary`}>Summary</label>
+            <textarea
+              id={`${id}-summary`}
+              className="input textarea"
+              rows={2}
+              value={fields.summary}
+              maxLength={SUMMARY_LIMIT}
+              readOnly={!hydrated}
+              aria-describedby={`${id}-summary-hint`}
+              onChange={(event) => change({ summary: event.target.value.replace(/[\r\n]+/g, " ") })}
+            />
+            <p id={`${id}-summary-hint`} className="hint">
+              One or two sentences. Shown under the title, in the feed and to search engines.
+            </p>
+          </div>
+
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="field">
+              <label htmlFor={`${id}-topic`}>Topic</label>
+              <input
+                id={`${id}-topic`}
+                className="input"
+                value={fields.topic ?? ""}
+                maxLength={LABEL_LIMIT}
+                readOnly={!hydrated}
+                autoComplete="off"
+                onChange={(event) => change({ topic: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-project`}>Project</label>
+              <select
+                id={`${id}-project`}
+                className="input"
+                value={fields.project ?? ""}
+                disabled={!hydrated}
+                onChange={(event) => change({ project: event.target.value === "" ? null : event.target.value })}
+              >
+                <option value="">None</option>
+                {/* A project that is no longer on the site stays selectable, so saving does not drop it. */}
+                {[...new Set([...projects, ...(fields.project ? [fields.project] : [])])].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <label id={`${id}-body-label`}>Text</label>
+            <Suspense fallback={standIn}>
+              {hydrated ? (
+                <MarkdownEditor
+                  initialText={note.body}
+                  labelledBy={`${id}-body-label`}
+                  onChange={(body) => changeRef.current({ body })}
+                />
+              ) : (
+                standIn
+              )}
+            </Suspense>
+            {tooLong && (
+              <p id={`${id}-body-problem`} className="notice-error">
+                The text is {fields.body.length.toLocaleString("en")} characters long. The most that can be saved is{" "}
+                {BODY_LIMIT.toLocaleString("en")}.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className={`preview-pane min-w-0 ${view === "preview" ? "" : "max-lg:hidden"}`}>
+          <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
+        </div>
       </div>
     </div>
   );

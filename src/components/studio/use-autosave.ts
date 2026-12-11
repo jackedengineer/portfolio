@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { saveDraftAction } from "@/app/studio/actions";
 import type { NoteId } from "@/db/ids";
-import type { DraftFields, SaveOutcome } from "@/server/notes/types";
+import type { DraftFields, NoteState, SaveOutcome } from "@/server/notes/types";
 
 import { type Autosave, createAutosave, type SaveState } from "./autosave";
 
@@ -28,10 +28,10 @@ async function send(id: NoteId, baseVersion: number, fields: DraftFields): Promi
   }
 }
 
-/** Autosave for one note, as React state. The note's version and address move on with each save. */
-export function useAutosave(note: { id: NoteId; version: number; slug: string }) {
+/** Autosave for one note, as React state. The note's address and state come back with each save. */
+export function useAutosave(note: { id: NoteId; version: number; slug: string; state: NoteState }) {
   const [state, setState] = useState<SaveState>({ phase: "saved", at: null });
-  const [stored, setStored] = useState({ version: note.version, slug: note.slug });
+  const [stored, setStored] = useState({ slug: note.slug, state: note.state });
   const autosave = useRef<Autosave<DraftFields> | null>(null);
   // Only the version the page was loaded with matters. Later versions come back from the saves.
   const loadedVersion = useRef(note.version);
@@ -41,7 +41,7 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string })
       version: loadedVersion.current,
       save: (baseVersion, fields) => send(note.id, baseVersion, fields),
       onState: setState,
-      onSaved: ({ version, slug }) => setStored({ version, slug }),
+      onSaved: ({ slug, state }) => setStored({ slug, state }),
     });
     autosave.current = created;
     return () => {

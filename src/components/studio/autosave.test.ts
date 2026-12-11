@@ -7,7 +7,13 @@ import { createAutosave, type SaveState } from "./autosave";
 const PAUSE = 800;
 const RETRY = 5_000;
 const at = new Date("2026-03-01T10:00:00Z");
-const saved = (version: number): SaveOutcome => ({ status: "saved", version, savedAt: at, slug: "a-note" });
+const saved = (version: number): SaveOutcome => ({
+  status: "saved",
+  version,
+  savedAt: at,
+  slug: "a-note",
+  state: "draft",
+});
 
 /** A save the test finishes by hand, to stand for a request that is still on its way. */
 function held() {

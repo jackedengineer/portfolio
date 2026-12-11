@@ -296,6 +296,16 @@
     line-height: 1.6;
   }
 
+  /* Half the page at most, so less padding than a sheet has on the public page. */
+  .sheet.preview {
+    padding: clamp(18px, 2.4vw, 28px);
+  }
+
+  .tool[aria-pressed="true"] {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+
   /* A button in the editor's toolbar. 44px tall, so a finger can hit it. */
   .tool {
     min-height: 44px;
@@ -373,7 +383,9 @@
 
   /* ───── A note (article) ───── */
 
+  /* A container, so a note is laid out by the room its sheet has, on the public page and in the studio's preview alike. */
   .sheet {
+    container: sheet / inline-size;
     background: var(--color-sheet);
     border: var(--rule-heavy) solid var(--color-ink);
     padding: clamp(24px, 4vw, 56px);
@@ -383,7 +395,7 @@
   /*
     Text in the first column, margin notes in the second. A margin note written
     after a paragraph lands beside that paragraph, because the grid places it in
-    the same row. Below 1024px there is one column and notes sit in the flow.
+    the same row. On a narrow sheet there is one column and notes sit in the flow.
   */
   .note-body {
     display: grid;
@@ -533,7 +545,12 @@
   }
 }
 
-@media (min-width: 1024px) {
+/*
+  820px is the room the public page's sheet has inside it when the window is
+  1024px wide, so readers see the two columns where they did before this was
+  a container query, give or take a pixel of window width.
+*/
+@container sheet (min-width: 820px) {
   .note-body {
     grid-template-columns: minmax(0, 44rem) minmax(180px, 240px);
     column-gap: clamp(32px, 4vw, 64px);
@@ -542,6 +559,16 @@
   .note-body > .note-aside {
     grid-column: 2;
     padding-top: 6px;
+  }
+}
+
+/* Beside the editor, the preview stays in view and scrolls by itself. */
+@media (min-width: 1024px) {
+  .preview-pane {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
   }
 }
 

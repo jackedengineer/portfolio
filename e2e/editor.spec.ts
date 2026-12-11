@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { eq } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
+import { notes } from "@/db/schema";
 import { createNote, getNote } from "@/server/notes/notes";
 
 import { OWNER_STATE } from "./data";
@@ -187,6 +189,21 @@ test.describe("the editor", () => {
 
     await expect(page).toHaveURL(/\/studio$/);
     await expect.poll(async () => (await getNote(db, note.id))?.body).toBe("Typed just before going back.");
+  });
+
+  test("says a published note has unpublished changes only while its text differs from the public text", async ({ page }) => {
+    const [sample] = await db.select({ id: notes.id }).from(notes).where(eq(notes.slug, "cite-the-page-or-dont-answer"));
+    await page.goto(`/studio/notes/${sample.id}`);
+    const bar = page.locator(".editor-bar");
+    await expect(bar.getByText("Published", { exact: true })).toBeVisible();
+
+    await page.getByRole("textbox", { name: "Text" }).click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("x");
+    await expect(bar.getByText("Unpublished changes")).toBeVisible();
+
+    await page.keyboard.press("Backspace");
+    await expect(bar.getByText("Published", { exact: true })).toBeVisible();
   });
 
   test.describe("the Markdown editor", () => {

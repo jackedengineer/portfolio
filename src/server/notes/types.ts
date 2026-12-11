@@ -1,3 +1,5 @@
+import type { ReactElement } from "react";
+
 import type { NoteId } from "@/db/ids";
 
 /** What a reader gets: a note's text as it was last published, and its public facts. */
@@ -20,7 +22,7 @@ export type PublishedNote = {
 
 /**
  * Where a note stands, as the studio shows it. "changed" means it is public
- * and has edits that readers do not see yet.
+ * and its text differs from the text readers see.
  */
 export type NoteState = "draft" | "published" | "changed";
 
@@ -61,7 +63,7 @@ export type DraftFields = {
 };
 
 export type SaveResult =
-  | { ok: true; version: number; savedAt: Date; slug: string }
+  | { ok: true; version: number; savedAt: Date; slug: string; state: NoteState }
   | { ok: false; reason: "conflict"; currentVersion: number }
   | { ok: false; reason: "not-found" };
 
@@ -70,8 +72,13 @@ export type SaveResult =
  * because a redirect would throw away the text on screen.
  */
 export type SaveOutcome =
-  | { status: "saved"; version: number; savedAt: Date; slug: string }
+  | { status: "saved"; version: number; savedAt: Date; slug: string; state: NoteState }
   | { status: "conflict" | "not-found" | "invalid" | "signed-out" | "failed" };
+
+/** What the preview gets back: the text rendered as the public page renders it. */
+export type PreviewOutcome =
+  | { status: "rendered"; content: ReactElement }
+  | { status: "invalid" | "signed-out" | "failed" };
 
 export type PublishableField = "title" | "summary" | "body";
 

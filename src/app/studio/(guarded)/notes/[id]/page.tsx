@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { NoteEditor } from "@/components/studio/note-editor";
 import { StudioFrame } from "@/components/studio/studio-frame";
 import { getDb } from "@/db/client";
+import { renderMarkdown } from "@/lib/markdown";
 import { noteId } from "@/db/ids";
 import { requireOwner } from "@/server/auth/session";
 import { getNote } from "@/server/notes/notes";
@@ -31,7 +32,12 @@ export default async function EditNotePage({ params }: { params: Promise<{ id: s
         </Link>
       }
     >
-      <NoteEditor key={note.id} note={note} projects={projects.map((project) => project.name)} />
+      <NoteEditor
+        key={note.id}
+        note={note}
+        projects={projects.map((project) => project.name)}
+        preview={(await renderMarkdown(note.body)).content}
+      />
     </StudioFrame>
   );
 }

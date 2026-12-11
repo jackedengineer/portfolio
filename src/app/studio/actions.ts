@@ -3,12 +3,13 @@
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db/client";
+import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
-import { draftInput } from "@/server/notes/input";
+import { draftInput, previewInput } from "@/server/notes/input";
 import { createNote, saveDraft } from "@/server/notes/notes";
-import type { SaveOutcome } from "@/server/notes/types";
+import type { PreviewOutcome, SaveOutcome } from "@/server/notes/types";
 
 /*
   Every action here checks the session itself, first. The framework runs an
@@ -45,9 +46,27 @@ export async function saveDraftAction(input: unknown): Promise<SaveOutcome> {
       return { status: result.reason };
     }
     logEvent("note.save", { note: id, outcome: "saved", version: result.version });
-    return { status: "saved", version: result.version, savedAt: result.savedAt, slug: result.slug };
+    const { version, savedAt, slug, state } = result;
+    return { status: "saved", version, savedAt, slug, state };
   } catch (error) {
     logEvent("note.save", { note: id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/**
+ * Render the editor's text for the preview. It calls the function the public
+ * note page calls, so the preview cannot drift from what readers will see.
+ */
+export async function previewAction(input: unknown): Promise<PreviewOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = previewInput.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  try {
+    return { status: "rendered", content: (await renderMarkdown(parsed.data.body)).content };
+  } catch (error) {
+    logEvent("note.preview", { outcome: "failed", code: errorCode(error) });
     return { status: "failed" };
   }
 }

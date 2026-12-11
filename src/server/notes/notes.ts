@@ -94,7 +94,12 @@ export async function saveDraft(
       .set({ ...input.fields, slug, version: note.version + 1, updatedAt: input.now ?? new Date() })
       .where(eq(notes.id, input.id))
       .returning({ version: notes.version, savedAt: notes.updatedAt });
-    return { ok: true, ...saved, slug };
+    const [{ differs }] = await tx
+      .select({ differs: differsFromPublished })
+      .from(notes)
+      .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
+      .where(eq(notes.id, input.id));
+    return { ok: true, ...saved, slug, state: noteState(differs) };
   });
 }
 
@@ -204,12 +209,20 @@ export async function getPublishedBySlug(db: Database, slug: string): Promise<Pu
 }
 
 /**
- * A note is public when it points at a published revision. It has unseen
- * edits when its version has moved on since that revision was taken.
+ * Whether a note's working copy differs from the revision readers are served,
+ * or null for a note that is not public. For queries that left-join the
+ * published revision. The text is compared, not the version, so text that
+ * was changed and then changed back does not count as a change.
  */
-export function noteState(version: number, publishedVersion: number | null): NoteState {
-  if (publishedVersion === null) return "draft";
-  return publishedVersion === version ? "published" : "changed";
+const differsFromPublished = sql<boolean | null>`case when ${revisions.id} is null then null else
+  (${notes.title}, ${notes.summary}, ${notes.topic}, ${notes.project}, ${notes.body})
+  is distinct from
+  (${revisions.title}, ${revisions.summary}, ${revisions.topic}, ${revisions.project}, ${revisions.body})
+end`;
+
+function noteState(differs: boolean | null): NoteState {
+  if (differs === null) return "draft";
+  return differs ? "changed" : "published";
 }
 
 /** Every note, for the studio: drafts included, most recently edited first. */
@@ -221,13 +234,12 @@ export async function listNotes(db: Database): Promise<NoteSummary[]> {
       title: notes.title,
       no: notes.no,
       updatedAt: notes.updatedAt,
-      version: notes.version,
-      publishedVersion: revisions.noteVersion,
+      differs: differsFromPublished,
     })
     .from(notes)
     .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
     .orderBy(desc(notes.updatedAt));
-  return rows.map(({ version, publishedVersion, ...row }) => ({ ...row, state: noteState(version, publishedVersion) }));
+  return rows.map(({ differs, ...row }) => ({ ...row, state: noteState(differs) }));
 }
 
 /** The working copy of one note, for the editor. */
@@ -244,12 +256,12 @@ export async function getNote(db: Database, id: NoteId): Promise<EditableNote | 
       version: notes.version,
       no: notes.no,
       updatedAt: notes.updatedAt,
-      publishedVersion: revisions.noteVersion,
+      differs: differsFromPublished,
     })
     .from(notes)
     .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
     .where(eq(notes.id, id));
   if (!row) return undefined;
-  const { publishedVersion, ...note } = row;
-  return { ...note, state: noteState(note.version, publishedVersion) };
+  const { differs, ...note } = row;
+  return { ...note, state: noteState(differs) };
 }

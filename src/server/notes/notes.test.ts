@@ -127,7 +127,7 @@ describe("the notes repository", async () => {
         now,
       });
 
-      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title" });
+      expect(result).toEqual({ ok: true, version: 2, savedAt: now, slug: "a-title", state: "draft" });
       expect(await getNote(db, note.id)).toMatchObject({
         title: "A title",
         summary: "A summary.",
@@ -230,6 +230,24 @@ describe("the notes repository", async () => {
 
       expect(whilePublic).toMatchObject({ ok: true, slug: "first-name" });
       expect(afterUnpublishing).toMatchObject({ ok: true, slug: "first-name" });
+    });
+
+    it("says where the note now stands against what readers see", async () => {
+      const draft = await createNote(db, {});
+      const live = await writtenNote("Public");
+      await publishNote(db, { id: live.id, baseVersion: 1 });
+      const asPublished = { title: "Public", summary: "About Public.", topic: null, project: null, body: "Body of Public." };
+
+      const onDraft = await saveDraft(db, { id: draft.id, baseVersion: 1, fields: fields() });
+      const edited = await saveDraft(db, { id: live.id, baseVersion: 1, fields: { ...asPublished, body: "Edited." } });
+      const putBack = await saveDraft(db, { id: live.id, baseVersion: 2, fields: asPublished });
+
+      expect(onDraft).toMatchObject({ ok: true, state: "draft" });
+      expect(edited).toMatchObject({ ok: true, state: "changed" });
+      // Typed and then undone: the version moved on twice, but readers see exactly this text.
+      expect(putBack).toMatchObject({ ok: true, state: "published" });
+      expect((await getNote(db, live.id))?.state).toBe("published");
+      expect((await listNotes(db)).find((note) => note.id === live.id)?.state).toBe("published");
     });
 
     it("marks a published note as having changes readers have not seen", async () => {

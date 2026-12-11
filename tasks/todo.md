@@ -505,20 +505,23 @@ Found while building: Tab is left unbound, so it always moves to the next contro
 
 **Description:** Show the working text rendered by the same code as the public page, beside the editor on wide screens and as a second tab on narrow ones.
 
+How it was built: the preview is a server action that returns the rendered text, so the risk the plan named (falling back to a framed page) did not come up. The page renders the first preview itself. The note's two-column layout is now a container query on the sheet, so it follows the room the note has and not the window.
+
 **Acceptance criteria:**
-- [ ] The preview's output for a note equals the public page's output for the same text
-- [ ] The preview follows the text within about half a second of pausing
-- [ ] Below 1024 pixels the editor and preview are two tabs
+- [x] The preview's output for a note equals the public page's output for the same text
+- [x] The preview follows the text within about half a second of pausing
+- [x] Below 1024 pixels the editor and preview are two tabs
 
 **Verification:**
-- [ ] `pnpm test:e2e`
-- [ ] Manual check: screenshots at 390 and 1440 pixels
+- [x] `pnpm test:e2e`
+- [x] Manual check: screenshots at 390 and 1440 pixels
 
 **Dependencies:** Task 21
 
 **Files likely touched:**
 - `src/app/studio/actions.ts`
 - `src/components/studio/preview.tsx`, `src/components/studio/note-editor.tsx`
+- `src/server/notes/input.ts`, `src/server/notes/types.ts`, `e2e/preview.spec.ts`
 - `src/app/globals.css`
 
 **Estimated scope:** Medium

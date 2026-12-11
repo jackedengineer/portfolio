@@ -1,9 +1,12 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "@/db/database";
 import { notes } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
+import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
+import { BODY_LIMIT } from "@/server/notes/input";
 import { createNote, getNote } from "@/server/notes/notes";
 
 const { Redirected, session, database } = vi.hoisted(() => {
@@ -108,7 +111,13 @@ describe("the studio's actions", async () => {
 
       const outcome = await actions.saveDraftAction({ id: note.id, baseVersion: 1, fields });
 
-      expect(outcome).toEqual({ status: "saved", version: 2, savedAt: expect.any(Date), slug: "a-title" });
+      expect(outcome).toEqual({
+        status: "saved",
+        version: 2,
+        savedAt: expect.any(Date),
+        slug: "a-title",
+        state: "draft",
+      });
       expect(await getNote(db, note.id)).toMatchObject({ body: fields.body, version: 2 });
       expect(logged()).toEqual([expect.objectContaining({ event: "note.save", note: note.id, outcome: "saved" })]);
       expect(consoleText()).not.toContain(SECRET);
@@ -168,6 +177,36 @@ describe("the studio's actions", async () => {
         expect.objectContaining({ event: "note.save", note: note.id, outcome: "failed", code: "57014" }),
       ]);
       expect(consoleText()).not.toContain(SECRET);
+    });
+  });
+
+  describe("previewAction", () => {
+    const body = "## A heading\n\nSome **text**.\n\n:::tldr\nThe point.\n:::\n\n:::aside\nan aside\n:::\n\n```ts\nconst one = 1;\n```\n";
+
+    it("renders the text exactly as the public page would", async () => {
+      session.owner = { id: "owner" };
+
+      const outcome = await actions.previewAction({ body });
+
+      if (outcome.status !== "rendered") throw new Error(`expected a rendering, got "${outcome.status}"`);
+      expect(renderToStaticMarkup(outcome.content)).toBe(renderToStaticMarkup((await renderMarkdown(body)).content));
+      expect(renderToStaticMarkup(outcome.content)).toContain('class="note-tldr"');
+    });
+
+    it("reads and writes nothing in the database", async () => {
+      session.owner = { id: "owner" };
+      await actions.previewAction({ body });
+      expect(database.asked).toBe(0);
+    });
+
+    it.each([
+      ["text over the limit", { body: "a".repeat(BODY_LIMIT + 1) }],
+      ["text that is not text", { body: 5 }],
+      ["a key it does not know", { body, id: "x" }],
+      ["nothing", undefined],
+    ])("refuses %s", async (_name, input) => {
+      session.owner = { id: "owner" };
+      expect(await actions.previewAction(input)).toEqual({ status: "invalid" });
     });
   });
 });

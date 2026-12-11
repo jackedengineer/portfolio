@@ -34,3 +34,6 @@ export const draftInput = z.strictObject({
     body: text(BODY_LIMIT),
   }),
 });
+
+/** What the preview sends: the text only. It is rendered and returned, never stored. */
+export const previewInput = z.strictObject({ body: text(BODY_LIMIT) });
