@@ -5,7 +5,7 @@ import type { NoteId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 
 import { slugify } from "./slug";
-import type { PublishableField, PublishedNote, PublishResult } from "./types";
+import type { EditableNote, NoteState, NoteSummary, PublishableField, PublishedNote, PublishResult } from "./types";
 
 const WORDS_PER_MINUTE = 220;
 const PUBLISHABLE: PublishableField[] = ["title", "summary", "body"];
@@ -149,4 +149,55 @@ export async function listPublished(db: Database): Promise<PublishedNote[]> {
 export async function getPublishedBySlug(db: Database, slug: string): Promise<PublishedNote | undefined> {
   const [row] = await publishedRows(db).where(eq(notes.slug, slug));
   return row ? toPublishedNote(row) : undefined;
+}
+
+/**
+ * A note is public when it points at a published revision. It has unseen
+ * edits when its version has moved on since that revision was taken.
+ */
+export function noteState(version: number, publishedVersion: number | null): NoteState {
+  if (publishedVersion === null) return "draft";
+  return publishedVersion === version ? "published" : "changed";
+}
+
+/** Every note, for the studio: drafts included, most recently edited first. */
+export async function listNotes(db: Database): Promise<NoteSummary[]> {
+  const rows = await db
+    .select({
+      id: notes.id,
+      slug: notes.slug,
+      title: notes.title,
+      no: notes.no,
+      updatedAt: notes.updatedAt,
+      version: notes.version,
+      publishedVersion: revisions.noteVersion,
+    })
+    .from(notes)
+    .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
+    .orderBy(desc(notes.updatedAt));
+  return rows.map(({ version, publishedVersion, ...row }) => ({ ...row, state: noteState(version, publishedVersion) }));
+}
+
+/** The working copy of one note, for the editor. */
+export async function getNote(db: Database, id: NoteId): Promise<EditableNote | undefined> {
+  const [row] = await db
+    .select({
+      id: notes.id,
+      slug: notes.slug,
+      title: notes.title,
+      summary: notes.summary,
+      topic: notes.topic,
+      project: notes.project,
+      body: notes.body,
+      version: notes.version,
+      no: notes.no,
+      updatedAt: notes.updatedAt,
+      publishedVersion: revisions.noteVersion,
+    })
+    .from(notes)
+    .leftJoin(revisions, eq(notes.publishedRevisionId, revisions.id))
+    .where(eq(notes.id, id));
+  if (!row) return undefined;
+  const { publishedVersion, ...note } = row;
+  return { ...note, state: noteState(note.version, publishedVersion) };
 }

@@ -98,14 +98,14 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 2: module complete
 
-- [ ] Success criteria 2, 3, 15 and 16 hold
-- [ ] Checks, build and browser tests pass
-- [ ] Review agents have reported and required findings are fixed
-- [ ] Pull request 2 is open
+- [x] Success criteria 2, 3, 15 and 16 hold
+- [x] Checks, build and browser tests pass
+- [x] Review agents have reported and required findings are fixed
+- [x] Pull request 2 is open
 
 ### Module 3: `studio-editor` (branch `feature/studio-editor`)
 
-- [ ] Task 18: Note list and new note
+- [x] Task 18: Note list and new note
 - [ ] Task 19: Save a draft with a version check
 - [ ] Task 20: Editor page with autosave
 

@@ -5,7 +5,7 @@ import type { NoteId } from "@/db/ids";
 import { notes, revisions } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
-import { createNote, getPublishedBySlug, listPublished, publishNote } from "./notes";
+import { createNote, getNote, getPublishedBySlug, listNotes, listPublished, publishNote } from "./notes";
 
 describe("the notes repository", async () => {
   const { db, close } = await createTestDatabase();
@@ -102,6 +102,55 @@ describe("the notes repository", async () => {
 
     it("refuses an id that does not exist", async () => {
       expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("listNotes", () => {
+    it("lists every note for the studio, most recently edited first, with its state", async () => {
+      const draft = await writtenNote("Only a draft");
+      const live = await writtenNote("Live as written");
+      const edited = await writtenNote("Live, then edited");
+      const withdrawn = await writtenNote("Published once");
+      for (const note of [live, edited, withdrawn]) await publishNote(db, { id: note.id, baseVersion: 1 });
+      await db.update(notes).set({ title: "Live, then edited again", version: 2 }).where(eq(notes.id, edited.id));
+      await db.update(notes).set({ publishedRevisionId: null }).where(eq(notes.id, withdrawn.id));
+      const at = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 10, minutes));
+      for (const [note, minutes] of [[draft, 4], [live, 3], [edited, 2], [withdrawn, 1]] as const) {
+        await db.update(notes).set({ updatedAt: at(minutes) }).where(eq(notes.id, note.id));
+      }
+
+      expect((await listNotes(db)).map((n) => [n.title, n.state, n.no])).toEqual([
+        ["Only a draft", "draft", null],
+        ["Live as written", "published", 1],
+        ["Live, then edited again", "changed", 2],
+        ["Published once", "draft", 3],
+      ]);
+    });
+
+    it("is empty when there are no notes", async () => {
+      expect(await listNotes(db)).toEqual([]);
+    });
+  });
+
+  describe("getNote", () => {
+    it("returns the working copy, not the published text", async () => {
+      const note = await writtenNote("As written");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await db.update(notes).set({ title: "Being rewritten", version: 2 }).where(eq(notes.id, note.id));
+
+      expect(await getNote(db, note.id)).toMatchObject({
+        id: note.id,
+        slug: "as-written",
+        title: "Being rewritten",
+        body: "Body of As written.",
+        version: 2,
+        no: 1,
+        state: "changed",
+      });
+    });
+
+    it("finds nothing for an id that does not exist", async () => {
+      expect(await getNote(db, missingId)).toBeUndefined();
     });
   });
 

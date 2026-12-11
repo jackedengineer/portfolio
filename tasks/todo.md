@@ -386,10 +386,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 2: module `owner-auth` complete
 
-- [ ] Success criteria 2, 3, 15 and 16 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents have reported, and required findings are fixed
-- [ ] Pull request 2 is open
+- [x] Success criteria 2, 3, 15 and 16 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents have reported, and required findings are fixed
+- [x] Pull request 2 is open
 
 ---
 
@@ -401,20 +401,22 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 From the module 2 review: the framework runs a server action by its id on any address, so the request-level guard does not cover one posted to `/` or `/studio/sign-in`. The browser test must post the create action's real id, with no session cookie, to an open address and see it refused.
 
+What the build showed: an action posted to `/` or `/studio/sign-in` is passed on by the framework to the page that owns it, `/studio`, where the request-level guard turns a signed-out caller away. So the browser test cannot reach the action's own check. `src/app/studio/actions.test.ts` covers that check instead, for every action the file exports, and fails when the check is removed.
+
 **Acceptance criteria:**
-- [ ] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none
-- [ ] "New note" creates a draft with a free address and opens it
-- [ ] The create action refuses when signed out
+- [x] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none
+- [x] "New note" creates a draft with a free address and opens it
+- [x] The create action refuses when signed out
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 17
 
 **Files likely touched:**
 - `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`
+- `src/app/studio/actions.ts`, `src/app/studio/actions.test.ts`, `src/server/log.ts`
 - `src/app/studio/(guarded)/page.tsx`, `src/components/studio/note-list.tsx`
 
 **Estimated scope:** Medium

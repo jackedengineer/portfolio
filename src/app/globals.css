@@ -168,6 +168,32 @@
     cursor: pointer;
   }
 
+  .btn-small {
+    min-height: 44px;
+    padding-inline: 18px;
+    font-size: 16px;
+  }
+
+  /* A note's state, in the studio. */
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 1px 8px;
+    border: var(--rule-light) solid var(--color-ink);
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .chip[data-state="published"] {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+
+  .chip[data-state="changed"] {
+    background: var(--color-mark);
+  }
+
   .btn:disabled,
   .btn[aria-disabled="true"] {
     cursor: progress;
