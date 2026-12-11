@@ -191,8 +191,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add a GitHub Actions workflow that runs the checks, the build and the browser tests against a Postgres 16 service.
 
 **Acceptance criteria:**
-- [ ] The workflow runs on every pull request and on pushes to `main`
-- [ ] It uses throwaway test values only, and no repository secret
+- [x] The workflow runs on every pull request and on pushes to `main`
+- [x] It uses throwaway test values only, and no repository secret
 - [ ] It finishes in under ten minutes
 
 **Verification:**
