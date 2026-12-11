@@ -290,13 +290,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Build the two pages a signed-out owner sees: sign in with a passkey, and enrol the first passkey with the setup token. Add sign-out.
 
 **Acceptance criteria:**
-- [ ] The setup page enrols a passkey with the right token and lands in the studio
-- [ ] The sign-in page signs in with that passkey, and sign-out ends the session
-- [ ] Every failure shows a plain message, and the setup page says enrolment is closed once a passkey exists
+- [x] The setup page enrols a passkey with the right token and lands in the studio
+- [x] The sign-in page signs in with that passkey, and sign-out ends the session
+- [x] Every failure shows a plain message, and the setup page says enrolment is closed once a passkey exists
 
 **Verification:**
-- [ ] Manual check: both flows in Chromium with a virtual authenticator
-- [ ] Covered by the browser tests in task 15
+- [x] Manual check: both flows in Chromium with a virtual authenticator
+- [x] Covered by the browser tests in task 15
 
 **Dependencies:** Task 12
 
@@ -331,12 +331,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add browser tests that use a virtual passkey, and a shared signed-in starting point for later tests.
 
 **Acceptance criteria:**
-- [ ] Enrol, sign out and sign in pass end to end
-- [ ] A wrong token and a second enrolment are refused in the browser
-- [ ] A studio change replayed without the session cookie is refused, and the cookie is `httpOnly` with `sameSite=lax`
+- [x] Enrol, sign out and sign in pass end to end
+- [x] A wrong token and a second enrolment are refused in the browser
+- [x] A studio change replayed without the session cookie is refused, and the cookie is `httpOnly` with `sameSite=lax`
 
 **Verification:**
-- [ ] `pnpm test:e2e`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 14
 
