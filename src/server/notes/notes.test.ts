@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { NoteId } from "@/db/ids";
-import { notes } from "@/db/schema";
+import { notes, revisions } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
 import { createNote, getPublishedBySlug, listPublished, publishNote } from "./notes";
@@ -117,6 +117,20 @@ describe("the notes repository", async () => {
         sample: false,
         minutes: 1,
       });
+    });
+
+    it("ignore revisions that were never published", async () => {
+      const draft = await writtenNote("Draft with history");
+      const live = await writtenNote("Live");
+      await publishNote(db, { id: live.id, baseVersion: 1 });
+      const unpublished = { reason: "autosave", summary: "Not for readers.", body: "Not for readers." } as const;
+      await db.insert(revisions).values([
+        { ...unpublished, noteId: draft.id, noteVersion: 1, title: "Draft with history" },
+        { ...unpublished, noteId: live.id, noteVersion: 2, title: "Later edit" },
+      ]);
+
+      expect(await getPublishedBySlug(db, draft.slug)).toBeUndefined();
+      expect((await listPublished(db)).map((n) => n.title)).toEqual(["Live"]);
     });
 
     it("find nothing at a draft's address or an unknown one", async () => {
