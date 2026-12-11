@@ -312,12 +312,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Limit the passkey endpoints to 10 attempts per 15 minutes, counted in the database.
 
 **Acceptance criteria:**
-- [ ] The eleventh attempt inside the window is refused
-- [ ] The count is stored in the database, not in memory
-- [ ] An attempt after the window passes is accepted again
+- [x] The eleventh attempt inside the window is refused
+- [x] The count is stored in the database, not in memory
+- [x] An attempt after the window passes is accepted again
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/auth/rate-limit.test.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth/rate-limit.test.ts`
 
 **Dependencies:** Task 13
 

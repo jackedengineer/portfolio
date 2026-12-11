@@ -18,6 +18,8 @@ Sessions last seven days, are checked against the database on every request, and
 
 The session is checked in three places. `src/proxy.ts` answers a signed-out request for any studio address with a redirect before anything renders. Every studio page calls `requireOwner()`, and every studio server action checks the session itself. The first exists because a page with a prebuilt shell has already answered "200" by the time its own check runs, which was found by testing: without it a signed-out visit got a 200 and was redirected only by script.
 
+The four passkey endpoints allow 10 attempts per 15 minutes from one address. The count is kept in the database, because a counter in memory resets with every serverless instance. The address comes from the `x-forwarded-for` header, which the host sets.
+
 If the passkey is lost, `pnpm studio:reset` deletes passkeys and sessions, and enrolment reopens.
 
 ## Alternatives considered

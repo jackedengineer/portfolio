@@ -20,6 +20,17 @@ export type AuthSettings = {
 
 export const SESSION_DAYS = 7;
 
+/** Sign-in and enrolment attempts allowed from one address inside the window. */
+export const ATTEMPTS_ALLOWED = 10;
+export const ATTEMPT_WINDOW_SECONDS = 15 * 60;
+
+const LIMITED_PATHS = [
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+];
+
 /*
   Sign-in for the one owner: passkeys only. There is no password, no email
   link and no social sign-in, so none of those endpoints is switched on.
@@ -40,6 +51,17 @@ export function createAuth(db: Database, settings: AuthSettings) {
       updateAge: 86_400,
       // Every request checks the session row, so signing out or resetting takes effect at once.
       cookieCache: { enabled: false },
+    },
+    // Counted in the database: a counter in memory resets with every serverless instance and limits nothing.
+    // https://www.better-auth.com/docs/concepts/rate-limit
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      window: 60,
+      max: 100,
+      customRules: Object.fromEntries(
+        LIMITED_PATHS.map((path) => [path, { window: ATTEMPT_WINDOW_SECONDS, max: ATTEMPTS_ALLOWED }]),
+      ),
     },
     advanced: {
       cookiePrefix: "studio",
