@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { renderMarkdown } from "./markdown";
+import { MAX_DEPTH, renderMarkdown } from "./markdown";
 
 async function html(markdown: string): Promise<string> {
   return renderToStaticMarkup((await renderMarkdown(markdown)).content);
@@ -78,3 +78,53 @@ describe("renderMarkdown", () => {
     ]);
   });
 });
+
+describe("the limits on rendering", () => {
+  const refused = (reason: string) => ({ name: "RenderRefused", reason });
+
+  it("gives up on text the parser cannot finish in time", async () => {
+    // Emphasis nested this deep costs the parser the square of its length: minutes, left alone.
+    const slow = `${"*a ".repeat(20_000)}b${" a*".repeat(20_000)}`;
+    const start = performance.now();
+    await expect(renderMarkdown(slow, { withinMs: 200 })).rejects.toMatchObject(refused("too-slow"));
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it("gives up on a code block the highlighter cannot finish in time", async () => {
+    const slow = `\`\`\`md\n${"*a ".repeat(16_000)}\n\`\`\``;
+    const start = performance.now();
+    await expect(renderMarkdown(slow, { withinMs: 300 })).rejects.toMatchObject(refused("too-slow"));
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
+  it("renders as before once it has given up", async () => {
+    const note = "Some *words*.\n\n```ts\nconst a: number = 1;\n```";
+    const before = await html(note);
+    await expect(renderMarkdown("*a ".repeat(60_000), { withinMs: 50 })).rejects.toMatchObject(refused("too-slow"));
+    await expect(renderMarkdown(`\`\`\`md\n${"*a ".repeat(16_000)}\n\`\`\``, { withinMs: 50 })).rejects.toMatchObject(
+      refused("too-slow"),
+    );
+    expect(await html(note)).toBe(before);
+  });
+
+  it("refuses text nested deeper than a page can be", async () => {
+    await expect(renderMarkdown(`${">".repeat(MAX_DEPTH)} a`)).rejects.toMatchObject(refused("too-deep"));
+    // Deep enough to run the parser out of stack, which is the same answer.
+    await expect(renderMarkdown(`${">".repeat(4_000)} a`)).rejects.toMatchObject(refused("too-deep"));
+  });
+
+  it("renders the nesting real writing uses", async () => {
+    const list = Array.from({ length: 12 }, (_, level) => `${"  ".repeat(level)}- level ${level}`).join("\n");
+    const out = await html(`> ${">".repeat(5)} a quote in quotes\n\n${list}\n\n> - **[bold link](https://example.com)**`);
+    expect(out).toContain("level 11");
+    expect(out).toContain("a quote in quotes");
+  });
+
+  it("renders a long note well inside the limit", async () => {
+    const section = "## A heading\n\nSome *words* and a [link](https://example.com), then `code`.\n\n```ts\nconst a = 1;\n```\n\n";
+    const start = performance.now();
+    await renderMarkdown(section.repeat(600));
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+});
+

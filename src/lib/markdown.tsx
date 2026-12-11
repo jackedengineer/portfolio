@@ -1,4 +1,6 @@
-import type { Element, Root as HastRoot } from "hast";
+import { createContext, Script } from "node:vm";
+
+import type { Element, Root as HastRoot, RootContent } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { toString as hastToString } from "hast-util-to-string";
 import type { Root as MdastRoot } from "mdast";
@@ -11,6 +13,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { createCssVariablesTheme, createHighlighter, type Highlighter } from "shiki";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { VFile } from "vfile";
@@ -39,10 +42,64 @@ const codeTheme = createCssVariablesTheme({
   fontStyle: true,
 });
 
+/*
+  The highlighter runs its grammars as JavaScript and not as WebAssembly,
+  because only JavaScript can be stopped half-way and leave nothing broken
+  behind. A code block of hostile text keeps either engine busy for a minute.
+*/
 let highlighter: Promise<Highlighter> | undefined;
 function getHighlighter(): Promise<Highlighter> {
-  highlighter ??= createHighlighter({ themes: [codeTheme], langs: LANGS });
+  highlighter ??= createHighlighter({ themes: [codeTheme], langs: LANGS, engine: createJavaScriptRegexEngine() });
   return highlighter;
+}
+
+/** How long one text may take to render, in milliseconds. A long note takes a tenth of this. */
+export const RENDER_BUDGET_MS = 4_000;
+
+/** How many elements deep a rendered note may go. Real writing stays under twenty. */
+export const MAX_DEPTH = 100;
+
+/** Thrown for a text the renderer gives up on: it would take too long, or it is nested too deep to draw. */
+export class RenderRefused extends Error {
+  override readonly name = "RenderRefused";
+
+  constructor(readonly reason: "too-slow" | "too-deep") {
+    super(`The text was not rendered: ${reason}.`);
+  }
+}
+
+const sandbox = createContext({});
+const callWork = new Script("work()");
+
+/**
+ * Run work that must not hold the server. Markdown that costs the parser the
+ * square of its length is easy to write by accident, so the work is given a
+ * time limit, and Node stops it at the limit wherever it has got to.
+ */
+function withinBudget<T>(ms: number, work: () => T): T {
+  sandbox.work = work;
+  try {
+    return callWork.runInContext(sandbox, { timeout: ms }) as T;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
+      // The highlighter may have been stopped part-way through a grammar. The next render builds a new one.
+      highlighter = undefined;
+      throw new RenderRefused("too-slow");
+    }
+    // Nesting can also run the parser out of stack before the depth is ever counted.
+    if (error instanceof RangeError) throw new RenderRefused("too-deep");
+    throw error;
+  } finally {
+    sandbox.work = undefined;
+  }
+}
+
+function depthOf(tree: HastRoot): number {
+  let depth = 0;
+  for (let level: Array<HastRoot | RootContent> = [tree]; level.length > 0; depth += 1) {
+    level = level.flatMap((node) => ("children" in node ? node.children : []));
+  }
+  return depth;
 }
 
 function remarkNoteBlocks() {
@@ -149,9 +206,9 @@ const components = {
   a: Anchor,
 };
 
-/** Turn a note's Markdown into React elements and a list of its sections. */
-export async function renderMarkdown(source: string): Promise<{ content: ReactElement; toc: TocEntry[] }> {
-  const shiki = await getHighlighter();
+export type Rendered = { content: ReactElement; toc: TocEntry[] };
+
+function render(source: string, shiki: Highlighter): Rendered {
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
@@ -162,7 +219,8 @@ export async function renderMarkdown(source: string): Promise<{ content: ReactEl
     .use(rehypeCodeBlocks, shiki);
 
   const file = new VFile(source);
-  const tree = await processor.run(processor.parse(file), file);
+  const tree = processor.runSync(processor.parse(file), file);
+  if (depthOf(tree) > MAX_DEPTH) throw new RenderRefused("too-deep");
 
   const toc: TocEntry[] = [];
   visit(tree, "element", (node) => {
@@ -178,4 +236,13 @@ export async function renderMarkdown(source: string): Promise<{ content: ReactEl
     components: components as never,
   });
   return { content, toc };
+}
+
+/**
+ * Turn a note's Markdown into React elements and a list of its sections.
+ * Throws RenderRefused for a text that takes longer than the limit or is nested too deep.
+ */
+export async function renderMarkdown(source: string, { withinMs = RENDER_BUDGET_MS } = {}): Promise<Rendered> {
+  const shiki = await getHighlighter();
+  return withinBudget(withinMs, () => render(source, shiki));
 }
