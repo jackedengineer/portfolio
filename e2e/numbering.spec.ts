@@ -4,7 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import { connect } from "@/db/connect";
 import type { NoteId } from "@/db/ids";
 import { notes } from "@/db/schema";
-import { createNote, publishNote } from "@/server/notes/notes";
+import { createNote, deleteNote, getNote, publishNote, saveDraft } from "@/server/notes/notes";
 
 /*
   These need real connections racing each other, which the in-memory test
@@ -43,4 +43,59 @@ test("notes started at the same moment with the same title each get their own ad
   const started = await Promise.all(Array.from({ length: 8 }, () => createNote(db, { title: "Racing title" })));
   created.push(...started.map((note) => note.id));
   expect(new Set(started.map((note) => note.slug)).size).toBe(8);
+});
+
+const text = (title: string, body: string) => ({ title, summary: "", topic: null, project: null, body });
+
+test("of saves made at the same moment from one version, exactly one is stored", async () => {
+  const note = await createNote(db, { title: "Racing saves" });
+  created.push(note.id);
+
+  const results = await Promise.all(
+    Array.from({ length: 12 }, (_, i) =>
+      saveDraft(db, { id: note.id, baseVersion: note.version, fields: text("Racing saves", `Writer ${i}.`) }),
+    ),
+  );
+
+  const winners = results.flatMap((result, i) => (result.ok ? [i] : []));
+  expect(winners).toHaveLength(1);
+  expect(results.flatMap((result) => (result.ok ? [] : [result.reason]))).toEqual(Array(11).fill("conflict"));
+  expect(await getNote(db, note.id)).toMatchObject({ version: note.version + 1, body: `Writer ${winners[0]}.` });
+});
+
+test("drafts given the same title at the same moment each get their own address", async () => {
+  const drafts = await Promise.all(Array.from({ length: 8 }, (_, i) => createNote(db, { title: `Racing rename ${i}` })));
+  created.push(...drafts.map((draft) => draft.id));
+
+  const results = await Promise.all(
+    drafts.map((draft) =>
+      saveDraft(db, { id: draft.id, baseVersion: draft.version, fields: text("Racing to one title", "Text.") }),
+    ),
+  );
+
+  expect(results.map((result) => result.ok)).toEqual(Array(8).fill(true));
+  expect(new Set(results.map((result) => (result.ok ? result.slug : ""))).size).toBe(8);
+});
+
+test("a draft deleted and published at the same moment ends up one or the other, never both", async () => {
+  for (let round = 0; round < 10; round += 1) {
+    const note = await createNote(db, { title: `Racing delete ${round}` });
+    await db.update(notes).set({ summary: "A summary.", body: "A body." }).where(eq(notes.id, note.id));
+
+    const [deleted, published] = await Promise.all([
+      deleteNote(db, { id: note.id, baseVersion: 1 }),
+      publishNote(db, { id: note.id, baseVersion: 1 }),
+    ]);
+
+    const stored = await getNote(db, note.id);
+    if (stored) created.push(note.id);
+    expect([deleted.ok, published.ok].filter(Boolean), `round ${round}`).toHaveLength(1);
+    if (published.ok) {
+      expect(deleted).toEqual({ ok: false, reason: "published" });
+      expect(stored).toMatchObject({ no: published.no });
+    } else {
+      expect(published).toEqual({ ok: false, reason: "not-found" });
+      expect(stored).toBeUndefined();
+    }
+  }
 });

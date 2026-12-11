@@ -98,34 +98,34 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 2: module complete
 
-- [ ] Success criteria 2, 3, 15 and 16 hold
-- [ ] Checks, build and browser tests pass
-- [ ] Review agents have reported and required findings are fixed
-- [ ] Pull request 2 is open
+- [x] Success criteria 2, 3, 15 and 16 hold
+- [x] Checks, build and browser tests pass
+- [x] Review agents have reported and required findings are fixed
+- [x] Pull request 2 is open
 
 ### Module 3: `studio-editor` (branch `feature/studio-editor`)
 
-- [ ] Task 18: Note list and new note
-- [ ] Task 19: Save a draft with a version check
-- [ ] Task 20: Editor page with autosave
+- [x] Task 18: Note list and new note
+- [x] Task 19: Save a draft with a version check
+- [x] Task 20: Editor page with autosave
 
 #### Checkpoint 3a
 
-- [ ] A note can be created, typed into and reloaded with its text intact
+- [x] A note can be created, typed into and reloaded with its text intact
 
-- [ ] Task 21: CodeMirror editor
-- [ ] Task 22: Live preview from the public renderer
-- [ ] Task 23: Revisions taken while editing
-- [ ] Task 24: History panel with view and restore
-- [ ] Task 24b: Delete a note that was never published
-- [ ] Task 25: Keyboard, screen-size and accessibility pass
+- [x] Task 21: CodeMirror editor
+- [x] Task 22: Live preview from the public renderer
+- [x] Task 23: Revisions taken while editing
+- [x] Task 24: History panel with view and restore
+- [x] Task 24b: Delete a note that was never published
+- [x] Task 25: Keyboard, screen-size and accessibility pass
 
 #### Checkpoint 3: module complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [ ] Checks, build and browser tests pass
-- [ ] Review agents, including the accessibility agent, have reported and required findings are fixed
-- [ ] Pull request 3 is open
+- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
+- [x] Checks, build and browser tests pass
+- [x] Review agents, including the accessibility agent, have reported and required findings are fixed
+- [x] Pull request 3 is open (number 4 on GitHub)
 
 ### Module 4: `publishing` (branch `feature/publishing`)
 

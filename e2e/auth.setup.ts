@@ -1,6 +1,7 @@
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 
-import { E2E_SETUP_TOKEN, OWNER_STATE } from "./data";
+import { accessibilityProblems } from "./axe";
+import { DRAFT_TITLE, E2E_SETUP_TOKEN, OWNER_STATE } from "./data";
 
 /*
   The whole sign-in story, in order, on one page with one virtual passkey
@@ -59,6 +60,17 @@ test("a wrong setup token is refused", async () => {
   // Scoped to the page's own content: the framework keeps an alert region of its own for announcing navigation.
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("That setup token was not accepted.");
   await expect(page).toHaveURL(/\/studio\/setup$/);
+
+  // The only moment the setup form can be checked: once a passkey exists, the page no longer shows it.
+  for (const width of [320, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await accessibilityProblems(page), `at ${width} pixels`).toEqual([]);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      `sideways scroll at ${width} pixels`,
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test("the right setup token enrols a passkey and opens the studio", async () => {
@@ -75,7 +87,7 @@ test("the session cookie cannot be read by scripts and is not sent cross-site", 
 
 test("enrolment is closed once a passkey exists", async ({ request }) => {
   await page.goto("/studio/setup");
-  await expect(page.getByText("Enrolment is closed: a passkey already exists.")).toBeVisible();
+  await expect(page.getByText("Setup is closed: this site already has its passkey.")).toBeVisible();
   await expect(page.getByLabel("Setup token")).toHaveCount(0);
 
   // Asking the sign-in service directly with the right token is refused too.
@@ -104,9 +116,32 @@ test("signing out ends the session on the server, not just in this browser", asy
   const kept = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   expect((await request.get("/studio", { headers: { cookie: kept }, maxRedirects: 0 })).status()).toBe(200);
 
+  // A draft is opened first, so the browser holds a studio page with unpublished text in it.
   await page.goto("/studio");
+  await page.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
+  await page.getByRole("link", { name: "All notes" }).click();
+
+  // A second tab is open on the same draft, with its text on screen.
+  const otherTab = await page.context().newPage();
+  await otherTab.goto("/studio");
+  await otherTab.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
+  await expect(otherTab.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
+
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
+
+  // Signing out in one tab takes the draft off the screen in the other.
+  await expect(otherTab).toHaveURL(/\/studio\/sign-in$/);
+  await expect(otherTab.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+  await otherTab.close();
+
+  // The framework keeps pages that were left. Signing out has to drop them, so Back cannot show one again.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/studio\/sign-in$/);
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveCount(0);
+  expect(await page.evaluate((title) => document.body.innerHTML.includes(title), DRAFT_TITLE)).toBe(false);
+
   await page.goto("/studio");
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
 

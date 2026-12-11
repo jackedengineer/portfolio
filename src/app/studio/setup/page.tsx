@@ -18,10 +18,10 @@ export default async function SetupPage() {
     <StudioFrame title="Set up your passkey" narrow>
       {closed ? (
         <>
-          <p className="t-lede">Enrolment is closed: a passkey already exists.</p>
+          <p className="t-lede">Setup is closed: this site already has its passkey.</p>
           <p>
             <Link href="/studio/sign-in" className="link">
-              Sign in →
+              Sign in <span aria-hidden="true">→</span>
             </Link>
           </p>
           <p className="text-[15px] text-dim">
@@ -32,7 +32,7 @@ export default async function SetupPage() {
       ) : (
         <>
           <p className="t-lede">
-            This creates the one passkey that signs you in. It works once, and then this page closes.
+            This creates the one passkey that signs you in. You can do this once. After that this page closes.
           </p>
           <SetupForm />
         </>

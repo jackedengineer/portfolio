@@ -1,5 +1,5 @@
 import { makeSignature } from "better-auth/crypto";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { session, user } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
@@ -50,3 +50,36 @@ describe("ownerFromHeaders", async () => {
     expect(await ownerFromHeaders(auth, headers)).toBeNull();
   });
 });
+
+describe("when the session cannot be looked up", async () => {
+  const TOKEN = "session-token-that-must-not-be-logged";
+
+  it("fails without putting the session token in the log or in the error", async () => {
+    const { db, close } = await createTestDatabase();
+    const auth = createAuth(db, testAuthSettings);
+    await db.insert(user).values({ id: "owner", name: "Owner", email: "owner@localhost" });
+    await db.insert(session).values({ id: "s1", userId: "owner", token: TOKEN, expiresAt: new Date(Date.now() + 86_400_000) });
+    const signature = await makeSignature(TOKEN, testAuthSettings.secret);
+    const headers = new Headers({ cookie: `studio.session_token=${encodeURIComponent(`${TOKEN}.${signature}`)}` });
+    // The database goes away. The failed query's error quotes the values it was given, the token among them.
+    await close();
+    const written = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => {}),
+    );
+
+    const error = await ownerFromHeaders(auth, headers).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+
+    const everything = JSON.stringify(written.flatMap((spy) => spy.mock.calls).map((call) => call.map(String)));
+    vi.restoreAllMocks();
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).cause).toBeUndefined();
+    expect(String((error as Error).stack)).not.toContain(TOKEN);
+    expect(everything).not.toContain(TOKEN);
+    expect(everything).toContain('\\"event\\":\\"auth.session\\"');
+    expect(everything).toContain('\\"outcome\\":\\"failed\\"');
+  });
+});
+

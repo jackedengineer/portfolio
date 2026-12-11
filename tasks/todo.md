@@ -386,10 +386,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 2: module `owner-auth` complete
 
-- [ ] Success criteria 2, 3, 15 and 16 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents have reported, and required findings are fixed
-- [ ] Pull request 2 is open
+- [x] Success criteria 2, 3, 15 and 16 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents have reported, and required findings are fixed
+- [x] Pull request 2 is open
 
 ---
 
@@ -401,20 +401,22 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 From the module 2 review: the framework runs a server action by its id on any address, so the request-level guard does not cover one posted to `/` or `/studio/sign-in`. The browser test must post the create action's real id, with no session cookie, to an open address and see it refused.
 
+What the build showed: an action posted to `/` or `/studio/sign-in` is passed on by the framework to the page that owns it, `/studio`, where the request-level guard turns a signed-out caller away. So the browser test cannot reach the action's own check. `src/app/studio/actions.test.ts` covers that check instead, for every action the file exports, and fails when the check is removed.
+
 **Acceptance criteria:**
-- [ ] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none
-- [ ] "New note" creates a draft with a free address and opens it
-- [ ] The create action refuses when signed out
+- [x] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none
+- [x] "New note" creates a draft with a free address and opens it
+- [x] The create action refuses when signed out
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
 
 **Dependencies:** Task 17
 
 **Files likely touched:**
 - `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`
+- `src/app/studio/actions.ts`, `src/app/studio/actions.test.ts`, `src/server/log.ts`
 - `src/app/studio/(guarded)/page.tsx`, `src/components/studio/note-list.tsx`
 
 **Estimated scope:** Medium
@@ -425,19 +427,22 @@ From the module 2 review: the framework runs a server action by its id on any ad
 
 From the module 1 review: Drizzle's error message for a failed query includes its parameters, which here means note text. Log the Postgres error code and the operation name, never the message.
 
+Decided while building: until a note is first published, its address follows its title on every save. Once it has an entry number the address stays put. Choosing an address by hand belongs to task 28, which will need a flag on the note so a chosen address stops following the title.
+
 **Acceptance criteria:**
-- [ ] A save with the current version stores the fields and raises the version by one
-- [ ] A save with an old version is refused and the stored text is unchanged
-- [ ] Oversized or malformed input is refused, and the log line holds the note id and outcome but no note text
+- [x] A save with the current version stores the fields and raises the version by one
+- [x] A save with an old version is refused and the stored text is unchanged
+- [x] Oversized or malformed input is refused, and the log line holds the note id and outcome but no note text
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes src/app/studio`
+- [x] Tests pass: `pnpm vitest run src/server/notes src/app/studio`
 
 **Dependencies:** Task 18
 
 **Files likely touched:**
 - `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/server/notes/input.ts`
+- `src/server/notes/input.ts`, `src/server/notes/input.test.ts`, `src/server/notes/types.ts`
+- `src/app/studio/actions.test.ts`
 - `src/app/studio/actions.ts`, `src/server/log.ts`
 
 **Estimated scope:** Medium
@@ -446,20 +451,24 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 
 **Description:** Build the editor page with the note's fields and a plain text area, driven by the autosave state machine.
 
+Found while building: a save sent after the session has ended is turned away by the request guard before the action runs, and reaches the editor as a failed request. The editor then asks the sign-in service whether there is a session, so it can say "your session has ended" and keep trying. Signing in from another tab is enough to get the text saved.
+
+The fields cannot be typed into until the page's script has taken over, because text typed before that would never be sent.
+
 **Acceptance criteria:**
-- [ ] Text is saved within about a second of pausing, the status says so, and a reload shows it
-- [ ] A refused save shows the conflict state, keeps the local text on screen and overwrites nothing
-- [ ] Leaving with unsaved text asks first
+- [x] Text is saved within about a second of pausing, the status says so, and a reload shows it
+- [x] A refused save shows the conflict state, keeps the local text on screen and overwrites nothing
+- [x] Leaving with unsaved text asks first
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/components/studio/autosave.test.ts`
-- [ ] `pnpm test:e2e`, including a second tab that makes the first one stale
+- [x] Tests pass: `pnpm vitest run src/components/studio/autosave.test.ts`
+- [x] `pnpm test:e2e`, including a second tab that makes the first one stale
 
 **Dependencies:** Task 19
 
 **Files likely touched:**
 - `src/app/studio/(guarded)/notes/[id]/page.tsx`
-- `src/components/studio/note-editor.tsx`
+- `src/components/studio/note-editor.tsx`, `src/components/studio/save-status.tsx`, `src/components/studio/use-autosave.ts`
 - `src/components/studio/autosave.ts`, `src/components/studio/autosave.test.ts`
 - `e2e/editor.spec.ts`
 
@@ -467,25 +476,27 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 
 ## Checkpoint 3a: after tasks 18 to 20
 
-- [ ] A note can be created, typed into and reloaded with its text intact
+- [x] A note can be created, typed into and reloaded with its text intact
 
 ## Task 21: CodeMirror editor
 
 **Description:** Replace the text area with CodeMirror, loaded only inside the studio, with shortcuts and buttons for the blocks notes use.
 
+Found while building: Tab is left unbound, so it always moves to the next control and the editor is never a keyboard trap. Lines are indented with Ctrl+] and Ctrl+[. The editor's look is a CodeMirror theme, because CodeMirror's own styles are outside the site's cascade layer and would win over rules in `globals.css`. Until the editor's script arrives the text is shown as plain text to read.
+
 **Acceptance criteria:**
-- [ ] Undo, redo, bold, italic and link work from the keyboard, and buttons insert a TL;DR, a margin note and a code sample
-- [ ] The editor has a label, and the keyboard can leave it without a mouse
-- [ ] Autosave behaves exactly as in task 20
+- [x] Undo, redo, bold, italic and link work from the keyboard, and buttons insert a TL;DR, a margin note and a code sample
+- [x] The editor has a label, and the keyboard can leave it without a mouse
+- [x] Autosave behaves exactly as in task 20
 
 **Verification:**
-- [ ] `pnpm test:e2e`
-- [ ] Manual check: keyboard-only pass through the editor
+- [x] `pnpm test:e2e`
+- [x] Manual check: keyboard-only pass through the editor
 
 **Dependencies:** Task 20
 
 **Files likely touched:**
-- `src/components/studio/markdown-editor.tsx`, `src/components/studio/editor-commands.ts`
+- `src/components/studio/markdown-editor.tsx`, `src/components/studio/editor-commands.ts`, `src/components/studio/editor-commands.test.ts`
 - `src/components/studio/note-editor.tsx`
 
 **Estimated scope:** Medium
@@ -494,20 +505,23 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 
 **Description:** Show the working text rendered by the same code as the public page, beside the editor on wide screens and as a second tab on narrow ones.
 
+How it was built: the preview is a server action that returns the rendered text, so the risk the plan named (falling back to a framed page) did not come up. The page renders the first preview itself. The note's two-column layout is now a container query on the sheet, so it follows the room the note has and not the window.
+
 **Acceptance criteria:**
-- [ ] The preview's output for a note equals the public page's output for the same text
-- [ ] The preview follows the text within about half a second of pausing
-- [ ] Below 1024 pixels the editor and preview are two tabs
+- [x] The preview's output for a note equals the public page's output for the same text
+- [x] The preview follows the text within about half a second of pausing
+- [x] Below 1024 pixels the editor and preview are two tabs
 
 **Verification:**
-- [ ] `pnpm test:e2e`
-- [ ] Manual check: screenshots at 390 and 1440 pixels
+- [x] `pnpm test:e2e`
+- [x] Manual check: screenshots at 390 and 1440 pixels
 
 **Dependencies:** Task 21
 
 **Files likely touched:**
 - `src/app/studio/actions.ts`
 - `src/components/studio/preview.tsx`, `src/components/studio/note-editor.tsx`
+- `src/server/notes/input.ts`, `src/server/notes/types.ts`, `e2e/preview.spec.ts`
 - `src/app/globals.css`
 
 **Estimated scope:** Medium
@@ -516,13 +530,17 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 
 **Description:** Make the save path store a revision when the last one is more than ten minutes old.
 
+Decided while building: a copy of any kind counts towards the ten minutes, so a save soon after a publish keeps nothing. The same text is never kept twice in a row. A save that changes nothing writes nothing at all: no new version, no new date.
+
+Changed after review: the copy holds the text the save replaces, not the text it stores. Keeping the stored text lost the last text of a sitting, because the next sitting's first keystroke was the save that was "due". The first save of a note therefore keeps nothing, since it replaces no text. The criteria below are reworded to match; ADR-002 has the reasoning.
+
 **Acceptance criteria:**
-- [ ] Two saves a minute apart leave one revision
-- [ ] Two saves eleven minutes apart leave two
-- [ ] A save that changes nothing leaves none
+- [x] Saves of changed text less than ten minutes apart leave one revision
+- [x] A save more than ten minutes after the last revision leaves another, holding the text it replaced
+- [x] A save that changes nothing leaves none
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes` (the clock is passed in)
+- [x] Tests pass: `pnpm vitest run src/server/notes` (the clock is passed in)
 
 **Dependencies:** Task 22
 
@@ -536,13 +554,19 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 **Description:** List a note's revisions, show any of them rendered, and restore one.
 
 **Acceptance criteria:**
-- [ ] The panel lists every revision with its time and why it was taken, and shows the selected one rendered
-- [ ] Restoring replaces the working text, and the replaced text is stored as a revision first
-- [ ] A restore from a stale tab is refused
+- [x] The panel lists every revision with its time and why it was taken, and shows the selected one rendered
+- [x] Restoring replaces the working text, and the replaced text is stored as a revision first
+- [x] A restore from a stale tab is refused
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
+
+**Found while building:**
+- A restore names the version it replaces, as a save does. The editor saves what was typed first and refuses to restore while any of it is still unsaved, so a restore never discards text the site has not stored.
+- After a restore the page loads again. The editor's undo history belongs to the replaced text, and reloading is the sure way to drop it.
+- The text a restore replaces is not kept a second time when the newest copy already holds it.
+- From 1024 pixels up there is now one switch beside the editor: Preview or History. The earlier test that said "nothing to switch" was rewritten for that.
 
 **Dependencies:** Task 23
 
@@ -558,13 +582,20 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 **Description:** Add a delete action for drafts that have never been public. Added after the plan was approved, numbered 24b so later task numbers stay as they are.
 
 **Acceptance criteria:**
-- [ ] A never-published note is deleted, with its revisions, after a confirmation
-- [ ] A note that has an entry number is refused, whether it is public now or not
-- [ ] The action refuses when signed out
+- [x] A never-published note is deleted, with its revisions, after a confirmation
+- [x] A note that has an entry number is refused, whether it is public now or not
+- [x] The action refuses when signed out
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] `pnpm test:e2e`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] `pnpm test:e2e`
+
+**Found while building:**
+- The rule is part of the delete statement itself (`where no is null`), so a note published at the same moment is not deleted.
+- A note that is already gone counts as deleted: the editor leaves for the list either way.
+- The framework hides a page that is left and shows the same page again on the way back. Testing "Back after a delete" showed the editor had been written as if leaving destroyed it: after any return to a note, the text editor showed the text the page first loaded and every save was refused as out of date. Fixed in its own commit, with `e2e/return.spec.ts`. The same behaviour kept visited studio pages hidden in the document after signing out, and brought the notes list back out of date; both fixed there too.
+- A deleted note's page says so if Back brings it back as it was left, and is "not found" if the site is asked for it again.
+- Browser tests must not match hidden pages: `getByRole` leaves them out, `getByText` and `getByLabel` do not.
 
 **Dependencies:** Task 24
 
@@ -580,13 +611,20 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 **Description:** Add `@axe-core/playwright`. Check the sign-in, setup, list and editor pages with axe, the keyboard and four screen widths, and fix what is found.
 
 **Acceptance criteria:**
-- [ ] axe reports no serious or critical violation on the four pages
-- [ ] Every control is reachable and usable from the keyboard, with a visible focus mark
-- [ ] The pages hold together at 320, 768, 1024 and 1440 pixels
+- [x] axe reports no serious or critical violation on the four pages
+- [x] Every control is reachable and usable from the keyboard, with a visible focus mark
+- [x] The pages hold together at 320, 768, 1024 and 1440 pixels
 
 **Verification:**
-- [ ] `pnpm test:e2e` (an accessibility test per page)
-- [ ] Manual check: screenshots at the four widths
+- [x] `pnpm test:e2e` (an accessibility test per page)
+- [x] Manual check: screenshots at the four widths
+
+**Found while building:**
+- axe reports nothing, at any impact, on the sign-in page, the setup page (closed, and open with a refused token), the list, and the editor while writing, previewing, reading history and showing a save problem, at 320, 768, 1024 and 1440 pixels. A test puts a fault into a page to prove the check can find one.
+- axe cannot judge the contrast of text over the page's grid, because the grid is a background image. `src/styles/theme.test.ts` checks every text colour against every surface by calculation.
+- Every control is a Tab stop, in reading order, with a focus mark. The text editor draws its mark on its frame.
+- One change came out of the screenshots: at 320 pixels a note's address broke in the middle of a word. It now breaks at a hyphen where it can.
+- Not checked: a real phone, Safari, and any screen reader.
 
 **Dependencies:** Task 24b
 
@@ -598,10 +636,22 @@ From the module 1 review: Drizzle's error message for a failed query includes it
 
 ## Checkpoint 3: module `studio-editor` complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents, including the accessibility agent, have reported, and required findings are fixed
-- [ ] Pull request 3 is open
+- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents, including the accessibility agent, have reported, and required findings are fixed
+- [x] Pull request 3 is open (number 4 on GitHub)
+
+What the three reviews changed, beyond the tasks above:
+
+- **Saving.** A save whose answer is lost is sent again before any newer text, and the server answers a repeat of stored text as saved. The row is locked for a save, a restore and a delete. A delete carries the note's version. "Save now" keeps sending until nothing is waiting. The question the browser asks before leaving with unsaved text now outlives a page being hidden. (ADR-002, ADR-006)
+- **Rendering.** A render stops after four seconds or a hundred levels of nesting, and the studio says so instead of failing. The highlighter moved to Shiki's JavaScript engine so the limit can stop it. The preview asks for one render at a time. (ADR-005)
+- **Sign-in.** A failed session lookup no longer puts the session token in the log or in the error. Signing out in one tab takes the studio off the screen in the others.
+- **Accessibility.** The save line and its problem notice are reachable and announced; focus moves to a chosen history copy; the formatting buttons are a group with visible shortcuts; delete asks in a dialog whose first button keeps the draft; nothing sits under the sticky bar at 320 pixels; long words wrap.
+- **History.** The list shows the 500 newest copies and says so when there are more.
+
+Left for later, none of it required by the spec: a worker thread for rendering, paging for copies older than the newest 500, a longer passkey timeout, page titles per note, an announcement after a delete, `aria-invalid` on the setup token, and dates written out for screen readers.
+
+For module 4: publishing must render the note within a stricter limit than the preview's before it makes anything public.
 
 ---
 
@@ -656,6 +706,8 @@ From the module 1 review: the browser test must visit a draft's address before p
 ## Task 28: Change a published note's address
 
 **Description:** Add the action that changes a note's address and writes a redirect, and make the public note route follow redirects.
+
+From task 19: a never-published note's address follows its title on every save. This task lets the owner choose an address, so it adds a flag on the note that stops a chosen address from following the title. For a note with no entry number, the change writes no redirect.
 
 **Acceptance criteria:**
 - [ ] The old address answers with a permanent redirect to the new one

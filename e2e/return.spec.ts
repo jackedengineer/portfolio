@@ -1,0 +1,192 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { connect } from "@/db/connect";
+import { createNote, getNote } from "@/server/notes/notes";
+
+import { OWNER_STATE } from "./data";
+
+/*
+  The framework does not throw a page away when it is left. It hides it, state
+  and all, and shows the same page again on the way back. So an editor has to
+  carry on correctly after being hidden: these tests leave a note and return.
+  https://nextjs.org/docs/app/guides/preserving-ui-state
+*/
+
+const url = process.env.E2E_DATABASE_URL;
+if (!url) throw new Error("E2E_DATABASE_URL is not set");
+const { db, pool } = connect(url);
+
+test.afterAll(() => pool.end());
+
+const saved = (page: Page) => expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible();
+const problems = (page: Page) => page.getByRole("main").getByRole("alert").filter({ hasText: /\S/ });
+
+async function writeAndLeave(page: Page, title: string) {
+  const note = await createNote(db, { title });
+  await page.goto(`/studio/notes/${note.id}`);
+  const text = page.getByRole("textbox", { name: "Text" });
+  await text.click();
+  await page.keyboard.type("First sentence.");
+  await saved(page);
+  await page.keyboard.type(" Second sentence.");
+  await saved(page);
+
+  await page.getByRole("link", { name: "All notes" }).click();
+  await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+  return note;
+}
+
+test.describe("coming back to a note", () => {
+  test.use({ storageState: OWNER_STATE, viewport: { width: 1440, height: 900 } });
+
+  test("by the Back button: the text is as it was left, and what is typed next is saved", async ({ page }) => {
+    const note = await writeAndLeave(page, "Left and returned to by Back");
+
+    await page.goBack();
+    const text = page.getByRole("textbox", { name: "Text" });
+    await expect(text).toHaveText("First sentence. Second sentence.");
+
+    await text.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Third sentence.");
+    await saved(page);
+
+    await expect(problems(page)).toHaveCount(0);
+    expect((await getNote(db, note.id))?.body).toBe("First sentence. Second sentence. Third sentence.");
+  });
+
+  test("by its link in the list: the text is as it was left, and what is typed next is saved", async ({ page }) => {
+    const note = await writeAndLeave(page, "Left and returned to by link");
+
+    await page.getByRole("link", { name: /Left and returned to by link/ }).click();
+    const text = page.getByRole("textbox", { name: "Text" });
+    await expect(text).toHaveText("First sentence. Second sentence.");
+
+    await text.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Third sentence.");
+    await saved(page);
+
+    await expect(problems(page)).toHaveCount(0);
+    expect((await getNote(db, note.id))?.body).toBe("First sentence. Second sentence. Third sentence.");
+  });
+
+  test("undo still works on what was typed before leaving", async ({ page }) => {
+    await writeAndLeave(page, "Undo after returning");
+
+    await page.goBack();
+    const text = page.getByRole("textbox", { name: "Text" });
+    await expect(text).toHaveText("First sentence. Second sentence.");
+    await text.click();
+    await page.keyboard.press("Control+z");
+    await expect(text).not.toHaveText("First sentence. Second sentence.");
+  });
+
+  test("text that could not be saved before leaving is saved after coming back", async ({ page }) => {
+    const note = await createNote(db, { title: "Unsaved, left, returned" });
+    await page.goto(`/studio/notes/${note.id}`);
+    // A save is posted to whichever studio page is on screen, so a hidden editor posts to the list's address.
+    const away = (address: URL) => address.pathname.startsWith("/studio");
+    await page.route(away, (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+    await page.getByRole("textbox", { name: "Text" }).fill("Typed while the site was away.");
+    await expect(problems(page)).toContainText("did not reach the site");
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("link", { name: "All notes" }).click();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+
+    // The site is still away on the way back, so the page has to say the text is not saved, and offer to try.
+    await page.goBack();
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Typed while the site was away.");
+    await expect(problems(page)).toContainText("did not reach the site");
+    await page.unroute(away);
+    await page.getByRole("button", { name: "Try now" }).click();
+    await saved(page);
+    expect((await getNote(db, note.id))?.body).toBe("Typed while the site was away.");
+  });
+
+  test("a note that was left with unsaved text still makes the browser ask before the tab is closed", async ({ page }) => {
+    const note = await createNote(db, { title: "Left unsaved, then the tab is closed" });
+    await page.goto(`/studio/notes/${note.id}`);
+    const away = (route: URL) => route.pathname.startsWith("/studio");
+    await page.route(away, (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+    await page.getByRole("textbox", { name: "Text" }).click();
+    await page.keyboard.type("Typed while the site was away.");
+    await expect(problems(page)).toContainText("did not reach the site");
+
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("link", { name: "All notes" }).click();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+
+    // The editor is hidden now, and its text is still nowhere but in this tab.
+    const asked = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+
+    // Once the text is stored, there is nothing to ask about.
+    await page.unroute(away);
+    await page.goBack();
+    await page.getByRole("button", { name: "Try now" }).click();
+    await saved(page);
+    await page.goForward();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    let askedAgain = false;
+    page.on("dialog", () => {
+      askedAgain = true;
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(askedAgain).toBe(false);
+  });
+
+  test("the list is read again when Back returns to it, so it shows what was just written", async ({ page }) => {
+    const note = await createNote(db, { title: "Titled before the visit" });
+    await page.goto("/studio");
+    await page.getByRole("link", { name: /Titled before the visit/ }).click();
+    await page.getByRole("textbox", { name: "Title" }).fill("Titled during the visit");
+    await saved(page);
+
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Titled during the visit/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Titled before the visit/ })).toHaveCount(0);
+    expect((await getNote(db, note.id))?.title).toBe("Titled during the visit");
+  });
+
+  test.describe("a deleted note is not an editor again when Back returns to it", () => {
+    async function remove(page: Page) {
+      await expect(page.getByRole("textbox", { name: "Title" })).toBeEditable();
+      await page.getByRole("button", { name: "Delete this draft" }).click();
+      await page.getByRole("button", { name: "Delete it" }).click();
+      await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+    }
+
+    test("when the page comes back as it was left", async ({ page }) => {
+      const note = await createNote(db, { title: "Deleted, then Back" });
+      await page.goto(`/studio/notes/${note.id}`);
+      await remove(page);
+      expect(await getNote(db, note.id)).toBeUndefined();
+
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
+      await expect(page.getByRole("main")).toContainText("This note has been deleted");
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Delete this draft" })).toHaveCount(0);
+    });
+
+    test("when the site is asked for the page again", async ({ page }) => {
+      const note = await createNote(db, { title: "Deleted, then Back, from the list" });
+      // Arriving from the list makes the list read itself again on the way back, and with it this page.
+      await page.goto("/studio");
+      await page.getByRole("link", { name: /Deleted, then Back, from the list/ }).click();
+      await remove(page);
+
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
+      await expect(page.getByRole("main")).toContainText(/This note has been deleted|This page was never logged/);
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+    });
+  });
+});

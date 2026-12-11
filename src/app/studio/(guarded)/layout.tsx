@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { FollowSignOut } from "@/components/studio/follow-sign-out";
 import { requireOwner } from "@/server/auth/session";
 
 /*
@@ -11,5 +12,10 @@ export const instant = false;
 
 export default async function GuardedLayout({ children }: { children: ReactNode }) {
   await requireOwner();
-  return children;
+  return (
+    <>
+      <FollowSignOut />
+      {children}
+    </>
+  );
 }

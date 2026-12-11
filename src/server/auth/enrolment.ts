@@ -35,7 +35,7 @@ export function decideEnrolment(input: {
 
 /** What the browser is told. A missing token and a wrong one read the same, so the answer reveals nothing about the setup. */
 export const ENROLMENT_MESSAGES: Record<EnrolmentRefusal, string> = {
-  closed: "Enrolment is closed: a passkey already exists.",
+  closed: "Setup is closed: this site already has its passkey.",
   "not-configured": "That setup token was not accepted.",
   "wrong-token": "That setup token was not accepted.",
 };

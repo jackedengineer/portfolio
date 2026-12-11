@@ -4,7 +4,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    scroll-padding-top: 24px;
+    /* --stuck-top is the height of a bar that stays at the top of the window, where a page has one. */
+    scroll-padding-top: calc(var(--stuck-top, 0px) + 24px);
   }
 
   body {
@@ -168,6 +169,39 @@
     cursor: pointer;
   }
 
+  .btn-small {
+    min-height: 44px;
+    padding-inline: 18px;
+    font-size: 16px;
+  }
+
+  /* For what cannot be undone. Outlined in pen, so it is never taken for a page's main button. */
+  .btn-danger {
+    border: var(--rule-heavy) solid var(--color-pen-deep);
+    background: #fff;
+    color: var(--color-pen-deep);
+  }
+
+  /* A note's state, in the studio. */
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 1px 8px;
+    border: var(--rule-light) solid var(--color-ink);
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .chip[data-state="published"] {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+
+  .chip[data-state="changed"] {
+    background: var(--color-mark);
+  }
+
   .btn:disabled,
   .btn[aria-disabled="true"] {
     cursor: progress;
@@ -200,6 +234,154 @@
   .notice-error {
     color: var(--color-pen-deep);
     font-weight: 700;
+  }
+
+  .hint {
+    color: var(--color-dim);
+    font-size: 15px;
+  }
+
+  /* Grows with its text where the browser can do that, so a long summary is not cut to two lines. */
+  .textarea {
+    padding-block: 12px;
+    line-height: 1.5;
+    resize: vertical;
+    field-sizing: content;
+  }
+
+  /* A problem the owner has to act on: what happened, then what to do. */
+  .notice {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    border: var(--rule-heavy) solid var(--color-pen-deep);
+    border-radius: 6px;
+    background: #fff;
+    font-weight: 700;
+  }
+
+  /* Something that went right and is worth a line, such as a restore. */
+  .notice-done {
+    border-color: var(--color-ink);
+  }
+
+  /* A question that has to be answered before anything else, such as "delete this?". */
+  .dialog {
+    margin: auto;
+    width: min(30rem, calc(100vw - 32px));
+    padding: 24px;
+    border: var(--rule-heavy) solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--color-ink);
+  }
+
+  .dialog::backdrop {
+    background: rgb(18 18 18 / 0.55);
+  }
+
+  /* ───── The editor ───── */
+
+  /* Stays in view while the text scrolls, so "saved or not" is always on screen. */
+  .editor-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 24px;
+    padding-block: 10px;
+    border-bottom: var(--rule-light) solid var(--color-ink);
+    background: var(--color-paper);
+  }
+
+  .save-status {
+    font-family: var(--font-mono);
+    font-size: 14px;
+  }
+
+  /* While a save problem stands, the line is the way to the notice that explains it. */
+  .save-status .tool {
+    border-color: var(--color-pen-deep);
+    color: var(--color-pen-deep);
+    font-family: var(--font-sans);
+  }
+
+  /* Only a save that needs attention is loud. "Not saved yet" comes and goes with every pause in typing. */
+  .save-status:is([data-phase="waiting"], [data-phase="stopped"]) {
+    color: var(--color-pen-deep);
+    font-weight: 700;
+  }
+
+  .editor-title {
+    min-height: 60px;
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 800;
+  }
+
+  /* The text that stands in until the editor's script has loaded. Sized like the editor, whose own look is in markdown-editor.tsx. */
+  .editor-body {
+    min-height: 60vh;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  /* Half the page at most, so less padding than a sheet has on the public page. */
+  .sheet.preview {
+    padding: clamp(18px, 2.4vw, 28px);
+  }
+
+  /* A long word, address or piece of inline code breaks rather than run off a narrow screen. */
+  .sheet.preview,
+  .note-body {
+    overflow-wrap: anywhere;
+  }
+
+  /* One kept copy in the history list. The whole row is the button. */
+  .history-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 20px;
+    width: 100%;
+    min-height: 48px;
+    padding: 12px;
+    border-bottom: var(--rule-light) solid var(--color-ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* The fill alone is too faint a difference, and forced colours remove it. The bar on the left survives both. */
+  .history-row[aria-current="true"] {
+    padding-left: 6px;
+    border-left: 6px solid var(--color-ink);
+    background: var(--color-mark);
+  }
+
+  .tool[aria-pressed="true"] {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+
+  /* A button in the editor's toolbar. 44px tall, so a finger can hit it. */
+  .tool {
+    min-height: 44px;
+    padding-inline: 14px;
+    border: var(--rule-light) solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-out);
+  }
+
+  .tool:active {
+    transform: scale(0.97);
   }
 
   /* Divider tabs along the top edge of the sheet. */
@@ -262,7 +444,9 @@
 
   /* ───── A note (article) ───── */
 
+  /* A container, so a note is laid out by the room its sheet has, on the public page and in the studio's preview alike. */
   .sheet {
+    container: sheet / inline-size;
     background: var(--color-sheet);
     border: var(--rule-heavy) solid var(--color-ink);
     padding: clamp(24px, 4vw, 56px);
@@ -272,7 +456,7 @@
   /*
     Text in the first column, margin notes in the second. A margin note written
     after a paragraph lands beside that paragraph, because the grid places it in
-    the same row. Below 1024px there is one column and notes sit in the flow.
+    the same row. On a narrow sheet there is one column and notes sit in the flow.
   */
   .note-body {
     display: grid;
@@ -422,7 +606,12 @@
   }
 }
 
-@media (min-width: 1024px) {
+/*
+  820px is the room the public page's sheet has inside it when the window is
+  1024px wide, so readers see the two columns where they did before this was
+  a container query, give or take a pixel of window width.
+*/
+@container sheet (min-width: 820px) {
   .note-body {
     grid-template-columns: minmax(0, 44rem) minmax(180px, 240px);
     column-gap: clamp(32px, 4vw, 64px);
@@ -434,8 +623,43 @@
   }
 }
 
+/* Beside the editor, the preview stays in view, under the bar, and scrolls by itself. */
+@media (min-width: 1024px) {
+  .preview-pane {
+    position: sticky;
+    top: calc(var(--stuck-top, 56px) + 16px);
+    max-height: calc(100dvh - var(--stuck-top, 56px) - 40px);
+    overflow-y: auto;
+  }
+
+  /* The pane cuts off a ring drawn outside the box, so here the ring is drawn inside. */
+  .preview-pane :is(section, article, .history-row):focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* A window this short is a page zoomed far in. The bar must not take half of it. */
+@media (max-height: 480px) {
+  .editor-bar {
+    position: static;
+  }
+}
+
+/* Forced colours remove fills, and a pressed button is told from the others by its fill. */
+@media (forced-colors: active) {
+  .tool[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .logrow:hover {
+    background-color: var(--color-mark-soft);
+  }
+
+  .history-row:not([aria-current="true"]):hover {
     background-color: var(--color-mark-soft);
   }
 
@@ -466,7 +690,8 @@
 
   .logrow,
   .btn,
-  .tab {
+  .tab,
+  .tool {
     transition: none;
   }
 }
