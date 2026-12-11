@@ -1,12 +1,12 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { passkey } from "@better-auth/passkey";
-import { APIError } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 
 import type { Database } from "@/db/database";
 import * as schema from "@/db/schema";
 
-import { countPasskeys, decideEnrolment, ENROLMENT_MESSAGES, findOrCreateOwner } from "./enrolment";
+import { findOrCreateOwner } from "./enrolment";
+import { enrolmentPlugin } from "./enrolment-plugin";
 
 export type AuthSettings = {
   /** Signs session cookies. From BETTER_AUTH_SECRET. */
@@ -25,6 +25,7 @@ export const ATTEMPTS_ALLOWED = 10;
 export const ATTEMPT_WINDOW_SECONDS = 15 * 60;
 
 const LIMITED_PATHS = [
+  "/enrolment/begin",
   "/passkey/generate-register-options",
   "/passkey/verify-registration",
   "/passkey/generate-authenticate-options",
@@ -39,6 +40,7 @@ const LIMITED_PATHS = [
 */
 export function createAuth(db: Database, settings: AuthSettings) {
   const site = new URL(settings.siteUrl);
+  const secure = site.protocol === "https:";
   return betterAuth({
     appName: settings.siteName,
     baseURL: site.origin,
@@ -48,10 +50,15 @@ export function createAuth(db: Database, settings: AuthSettings) {
     database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
     session: {
       expiresIn: SESSION_DAYS * 86_400,
-      updateAge: 86_400,
+      // A session ends seven days after sign-in and is never extended by being used,
+      // so a copied cookie cannot be kept alive.
+      disableSessionRefresh: true,
       // Every request checks the session row, so signing out or resetting takes effect at once.
       cookieCache: { enabled: false },
     },
+    // Managing passkeys and the owner's record from the browser is not part of this version.
+    // The route in front of this service refuses these too; this is the second lock.
+    disabledPaths: ["/passkey/delete-passkey", "/passkey/update-passkey", "/passkey/list-user-passkeys", "/update-user", "/delete-user"],
     // Counted in the database: a counter in memory resets with every serverless instance and limits nothing.
     // https://www.better-auth.com/docs/concepts/rate-limit
     rateLimit: {
@@ -65,30 +72,24 @@ export function createAuth(db: Database, settings: AuthSettings) {
     },
     advanced: {
       cookiePrefix: "studio",
-      useSecureCookies: site.protocol === "https:",
+      useSecureCookies: secure,
     },
     plugins: [
+      enrolmentPlugin({ db, setupToken: settings.setupToken, secure }),
       passkey({
         rpID: site.hostname,
         rpName: settings.siteName,
         origin: site.origin,
+        // The device must hold the passkey itself and must check who is using it (fingerprint, face or PIN).
+        // Without the first, a passkey could be enrolled that can never sign in, with enrolment then closed.
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
         registration: {
-          // Nobody is signed in when the first passkey is enrolled, so the setup token stands in for a session.
+          // Nobody is signed in when the first passkey is enrolled. What stands in for a session is the
+          // ticket checked by the enrolment plugin, which runs before this.
           requireSession: false,
-          resolveUser: async ({ context }) => {
-            const decision = decideEnrolment({
-              configuredToken: settings.setupToken,
-              givenToken: context,
-              passkeyCount: await countPasskeys(db),
-            });
-            if (!decision.allowed) throw new APIError("FORBIDDEN", { message: ENROLMENT_MESSAGES[decision.reason] });
-
+          resolveUser: async () => {
             const owner = await findOrCreateOwner(db, { email: `owner@${site.hostname}`, name: settings.siteName });
             return { id: owner.id, name: settings.siteName, displayName: settings.siteName };
-          },
-          // Asked again at the last moment, because the token was checked when the enrolment began.
-          afterVerification: async () => {
-            if ((await countPasskeys(db)) > 0) throw new APIError("FORBIDDEN", { message: ENROLMENT_MESSAGES.closed });
           },
         },
       }),
