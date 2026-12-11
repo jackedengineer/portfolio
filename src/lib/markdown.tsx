@@ -93,6 +93,15 @@ function rehypeCodeBlocks(shiki: Highlighter) {
 
 export type TocEntry = { id: string; text: string };
 
+/** The Markdown parser percent-encodes link addresses. Undo that before judging the scheme. */
+function decodeHref(href: string): string {
+  try {
+    return decodeURIComponent(href);
+  } catch {
+    return href;
+  }
+}
+
 function Tldr({ children }: { children?: ReactNode }) {
   return (
     <div className="note-tldr" id="tldr">
@@ -114,8 +123,17 @@ function Aside({ children }: { children?: ReactNode }) {
   );
 }
 
+/** True for a link with a scheme other than http, https or mailto, such as "javascript:". */
+function hasUnsafeScheme(href: string): boolean {
+  // Browsers skip leading spaces and control characters when they read a URL, so skip them here too.
+  const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(href.replace(/^[\u0000-\u0020]+/, ""))?.[0].toLowerCase();
+  return scheme !== undefined && !["http:", "https:", "mailto:"].includes(scheme);
+}
+
 function Anchor({ href, children }: { href?: string; children?: ReactNode }) {
-  const external = href !== undefined && /^https?:\/\//.test(href);
+  // An unsafe link keeps its words and loses its address.
+  if (href === undefined || hasUnsafeScheme(decodeHref(href))) return <>{children}</>;
+  const external = /^https?:\/\//.test(href);
   return (
     <a href={href} {...(external ? { rel: "noopener noreferrer", target: "_blank" } : {})}>
       {children}

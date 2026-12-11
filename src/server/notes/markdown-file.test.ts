@@ -27,6 +27,10 @@ describe("parseNoteFile", () => {
     expect(() => parseNoteFile("oops", valid.replace("no: 7", "no: seven"))).toThrow(/oops\.md[\s\S]*no/);
   });
 
+  it("refuses a frontmatter key it does not know, so a mistyped or retired one is not silently ignored", () => {
+    expect(() => parseNoteFile("oops", valid.replace("no: 7", "no: 7\ndraft: true"))).toThrow(/oops\.md[\s\S]*draft/);
+  });
+
   it("refuses a file name that is not lowercase words joined by hyphens", () => {
     expect(() => parseNoteFile("Not A Slug", valid)).toThrow("lowercase words joined by hyphens");
   });

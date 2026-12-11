@@ -37,6 +37,26 @@ describe("renderMarkdown", () => {
     expect(out).not.toContain("onclick");
   });
 
+  it.each(["javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:x"])(
+    "prints the text of a link to %j without the link",
+    async (href) => {
+      const out = await html(`[click me](<${href}>)`);
+      expect(out).toContain("click me");
+      expect(out).not.toContain("<a");
+      expect(out.toLowerCase()).not.toContain("script:");
+    },
+  );
+
+  it.each([
+    ["https://example.com/page", 'href="https://example.com/page"'],
+    ["mailto:someone@example.com", 'href="mailto:someone@example.com"'],
+    ["/notes/another", 'href="/notes/another"'],
+    ["#a-section", 'href="#a-section"'],
+    ["another-note", 'href="another-note"'],
+  ])("keeps a link to %j", async (href, expected) => {
+    expect(await html(`[a link](${href})`)).toContain(expected);
+  });
+
   it("gives a code sample its file name, a copy button and highlighting", async () => {
     const out = await html('```ts title="src/schema.ts"\nexport const a = "b"; // note\n```');
     expect(out).toContain("src/schema.ts");

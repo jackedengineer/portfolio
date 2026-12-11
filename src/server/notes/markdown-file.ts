@@ -6,7 +6,8 @@ import { z } from "zod";
   database; this format is how sample notes are loaded into it.
 */
 
-const frontmatter = z.object({
+// Strict, so a mistyped or retired key is an error and not silently ignored.
+const frontmatter = z.strictObject({
   /** The entry number shown as "No. 003". */
   no: z.number().int().positive(),
   title: z.string().min(1),
@@ -14,6 +15,8 @@ const frontmatter = z.object({
   date: z.coerce.date(),
   topic: z.string().min(1).optional(),
   project: z.string().min(1).optional(),
+  /** Every seeded note is marked as a sample whatever this says. Accepted so the files can say so too. */
+  sample: z.boolean().optional(),
 });
 
 export type NoteFile = z.infer<typeof frontmatter> & {
