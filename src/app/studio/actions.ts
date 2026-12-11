@@ -1,28 +1,47 @@
 "use server";
 
+import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db/client";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
-import { deleteInput, draftInput, noteRef, previewInput, restoreInput, revisionRef } from "@/server/notes/input";
 import {
+  addressInput,
+  deleteInput,
+  draftInput,
+  noteRef,
+  previewInput,
+  publishInput,
+  restoreInput,
+  revisionRef,
+} from "@/server/notes/input";
+import {
+  changeAddress,
   createNote,
   deleteNote,
+  getNote,
   getRevision,
   listRevisions,
+  publishNote,
   restoreRevision,
   saveDraft,
+  unpublishNote,
 } from "@/server/notes/notes";
-import { renderForStudio } from "@/server/notes/studio-render";
+import { slugify } from "@/server/notes/slug";
+import { PUBLISH_BUDGET_MS, renderForStudio } from "@/server/notes/studio-render";
+import { NOTES_TAG } from "@/server/notes/tag";
 import type {
+  AddressOutcome,
   DeleteOutcome,
   PreviewOutcome,
+  PublishOutcome,
   RestoreOutcome,
   RevisionListOutcome,
   RevisionOutcome,
   SaveOutcome,
+  UnpublishOutcome,
 } from "@/server/notes/types";
 
 /*
@@ -144,6 +163,94 @@ export async function deleteNoteAction(input: unknown): Promise<DeleteOutcome> {
     return { status: outcome };
   } catch (error) {
     logEvent("note.delete", { note: id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/*
+  The three actions below change what readers see. Each one that succeeds
+  refreshes the tag every cached public read carries, so the note page, the
+  lists, the feed, the sitemap and the Markdown copy are all rebuilt on their
+  next request, with no deploy.
+  https://nextjs.org/docs/app/api-reference/functions/updateTag
+*/
+
+/** Make the note's stored text public. The editor saves first, so the version it names is the text on screen. */
+export async function publishAction(input: unknown): Promise<PublishOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = publishInput.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  const { id, baseVersion } = parsed.data;
+  const refused = (outcome: Exclude<PublishOutcome["status"], "published" | "incomplete">): PublishOutcome => {
+    logEvent("note.publish", { note: id, outcome });
+    return { status: outcome };
+  };
+  try {
+    const note = await getNote(getDb(), id);
+    if (!note) return refused("not-found");
+    if (note.version !== baseVersion) return refused("conflict");
+    /*
+      Drawn here first, on a shorter limit than a public page has. A note that
+      cannot be drawn in time is turned away now, with the owner watching, and
+      never becomes a public page that fails for a reader. Publishing names the
+      same version, so the text drawn is the text that goes public.
+    */
+    const drawn = await renderForStudio(note.body, PUBLISH_BUDGET_MS);
+    if (drawn.status !== "rendered") return refused(drawn.status);
+
+    const result = await publishNote(getDb(), parsed.data);
+    if (!result.ok) {
+      logEvent("note.publish", { note: id, outcome: result.reason });
+      return result.reason === "incomplete" ? { status: "incomplete", missing: result.missing } : { status: result.reason };
+    }
+    updateTag(NOTES_TAG);
+    logEvent("note.publish", { note: id, outcome: "published", no: result.no });
+    return { status: "published", no: result.no };
+  } catch (error) {
+    logEvent("note.publish", { note: id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/** Take the note away from readers. The editor asks "are you sure" before calling this. */
+export async function unpublishAction(input: unknown): Promise<UnpublishOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = noteRef.safeParse(input);
+  if (!parsed.success) return { status: "invalid" };
+  const { id } = parsed.data;
+  try {
+    const result = await unpublishNote(getDb(), id);
+    const outcome = result.ok ? "unpublished" : result.reason;
+    if (result.ok) updateTag(NOTES_TAG);
+    logEvent("note.unpublish", { note: id, outcome });
+    return { status: outcome };
+  } catch (error) {
+    logEvent("note.unpublish", { note: id, outcome: "failed", code: errorCode(error) });
+    return { status: "failed" };
+  }
+}
+
+/**
+ * Give the note the address the owner typed, tidied into lowercase words and
+ * hyphens. The address is never logged: a draft's is made from its title.
+ */
+export async function changeAddressAction(input: unknown): Promise<AddressOutcome> {
+  if (!(await currentOwner())) return { status: "signed-out" };
+
+  const parsed = addressInput.safeParse(input);
+  const slug = parsed.success ? slugify(parsed.data.address) : "";
+  if (!parsed.success || slug === "") return { status: "invalid" };
+  const { id } = parsed.data;
+  try {
+    const result = await changeAddress(getDb(), { id, slug });
+    logEvent("note.address", { note: id, outcome: result.ok ? "moved" : result.reason });
+    if (!result.ok) return { status: result.reason };
+    updateTag(NOTES_TAG);
+    return { status: "moved", slug: result.slug };
+  } catch (error) {
+    logEvent("note.address", { note: id, outcome: "failed", code: errorCode(error) });
     return { status: "failed" };
   }
 }

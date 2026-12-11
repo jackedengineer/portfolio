@@ -7,9 +7,18 @@ import { createTestDatabase, emptyTables } from "@/db/testing";
 import { renderMarkdown } from "@/lib/markdown";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { BODY_LIMIT } from "@/server/notes/limits";
-import { createNote, getNote, listRevisions, publishNote, saveDraft } from "@/server/notes/notes";
+import {
+  changeAddress,
+  createNote,
+  getNote,
+  listPublished,
+  listRedirects,
+  listRevisions,
+  publishNote,
+  saveDraft,
+} from "@/server/notes/notes";
 
-const { Redirected, session, database } = vi.hoisted(() => {
+const { Redirected, session, database, cache } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
   class Redirected extends Error {
     constructor(readonly to: string) {
@@ -20,8 +29,12 @@ const { Redirected, session, database } = vi.hoisted(() => {
     Redirected,
     session: { owner: null as { id: string } | null },
     database: { current: null as Database | null, asked: 0 },
+    /** The cache tags the actions asked the framework to refresh. */
+    cache: { refreshed: [] as string[] },
   };
 });
+
+vi.mock("next/cache", () => ({ updateTag: (tag: string) => cache.refreshed.push(tag) }));
 
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -45,6 +58,7 @@ describe("the studio's actions", async () => {
   beforeEach(async () => {
     await emptyTables(db);
     database.asked = 0;
+    cache.refreshed = [];
     session.owner = null;
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -316,6 +330,164 @@ describe("the studio's actions", async () => {
       expect(database.asked).toBe(0);
     });
   });
+  describe("the publishing actions", () => {
+    const TITLE = "A title that must not reach the log";
+    const gone = "00000000-0000-4000-8000-00000000000f";
+
+    /** A note with enough text to publish, at version 1. */
+    async function writtenNote(body = "A body.") {
+      const note = await createNote(db, { title: TITLE });
+      await db.update(notes).set({ summary: "A summary.", body });
+      return note;
+    }
+
+    describe("publishAction", () => {
+      it("makes the note public for the owner, refreshes the public pages, and logs which note it was", async () => {
+        const note = await writtenNote();
+        session.owner = { id: "owner" };
+
+        expect(await actions.publishAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "published", no: 1 });
+
+        expect((await listPublished(db)).map((published) => published.title)).toEqual([TITLE]);
+        expect(cache.refreshed).toEqual(["notes"]);
+        expect(logged()).toEqual([
+          expect.objectContaining({ event: "note.publish", note: note.id, outcome: "published", no: 1 }),
+        ]);
+        expect(consoleText()).not.toContain(TITLE);
+      });
+
+      it("says which fields are missing, and publishes nothing", async () => {
+        const note = await createNote(db, { title: TITLE });
+        session.owner = { id: "owner" };
+
+        expect(await actions.publishAction({ id: note.id, baseVersion: 1 })).toEqual({
+          status: "incomplete",
+          missing: ["summary", "body"],
+        });
+
+        expect(await listPublished(db)).toEqual([]);
+        expect(cache.refreshed).toEqual([]);
+      });
+
+      it("refuses a publish from a tab that has not seen the note's newest text", async () => {
+        const note = await writtenNote();
+        await saveDraft(db, {
+          id: note.id,
+          baseVersion: 1,
+          fields: { title: TITLE, summary: "A summary.", topic: null, project: null, body: "Written in the other tab." },
+        });
+        session.owner = { id: "owner" };
+
+        expect(await actions.publishAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "conflict" });
+
+        expect(await listPublished(db)).toEqual([]);
+        expect(cache.refreshed).toEqual([]);
+      });
+
+      it("refuses text a public page could not draw, so no reader meets a page that fails", async () => {
+        const note = await writtenNote(`${">".repeat(150)} deep`);
+        session.owner = { id: "owner" };
+
+        expect(await actions.publishAction({ id: note.id, baseVersion: 1 })).toEqual({ status: "too-heavy" });
+
+        expect(await listPublished(db)).toEqual([]);
+        expect(cache.refreshed).toEqual([]);
+        expect(logged()).toContainEqual(
+          expect.objectContaining({ event: "note.publish", note: note.id, outcome: "too-heavy" }),
+        );
+      });
+
+      it("says so when the note is gone", async () => {
+        session.owner = { id: "owner" };
+        expect(await actions.publishAction({ id: gone, baseVersion: 1 })).toEqual({ status: "not-found" });
+      });
+
+      it.each([
+        ["no version", { id: gone }],
+        ["a field it does not take", { id: gone, baseVersion: 1, no: 7 }],
+        ["an id that is not one", { id: "seven", baseVersion: 1 }],
+      ])("refuses %s", async (_name, input) => {
+        session.owner = { id: "owner" };
+        expect(await actions.publishAction(input)).toEqual({ status: "invalid" });
+        expect(database.asked).toBe(0);
+      });
+    });
+
+    describe("unpublishAction", () => {
+      it("takes the note away from readers and refreshes the public pages", async () => {
+        const note = await writtenNote();
+        await publishNote(db, { id: note.id, baseVersion: 1 });
+        session.owner = { id: "owner" };
+
+        expect(await actions.unpublishAction({ id: note.id })).toEqual({ status: "unpublished" });
+
+        expect(await listPublished(db)).toEqual([]);
+        expect(cache.refreshed).toEqual(["notes"]);
+        expect(logged()).toEqual([
+          expect.objectContaining({ event: "note.unpublish", note: note.id, outcome: "unpublished" }),
+        ]);
+      });
+
+      it("says so when the note is gone, and refreshes nothing", async () => {
+        session.owner = { id: "owner" };
+        expect(await actions.unpublishAction({ id: gone })).toEqual({ status: "not-found" });
+        expect(cache.refreshed).toEqual([]);
+      });
+    });
+
+    describe("changeAddressAction", () => {
+      it("moves the note to the address as typed, tidied into one, and refreshes the public pages", async () => {
+        const note = await writtenNote();
+        await publishNote(db, { id: note.id, baseVersion: 1 });
+        session.owner = { id: "owner" };
+
+        expect(await actions.changeAddressAction({ id: note.id, address: "  A Shorter Address! " })).toEqual({
+          status: "moved",
+          slug: "a-shorter-address",
+        });
+
+        expect(await listRedirects(db)).toEqual([
+          { from: "a-title-that-must-not-reach-the-log", to: "a-shorter-address" },
+        ]);
+        expect(cache.refreshed).toEqual(["notes"]);
+        expect(logged()).toEqual([expect.objectContaining({ event: "note.address", note: note.id, outcome: "moved" })]);
+        // The address of a draft is made from its title, so no address is logged at all.
+        expect(consoleText()).not.toContain("a-shorter-address");
+      });
+
+      it("refuses an address another note has, and refreshes nothing", async () => {
+        const note = await writtenNote();
+        const other = await createNote(db, { title: "Other" });
+        await changeAddress(db, { id: other.id, slug: "wanted" });
+        session.owner = { id: "owner" };
+
+        expect(await actions.changeAddressAction({ id: note.id, address: "wanted" })).toEqual({ status: "taken" });
+
+        expect(await getNote(db, note.id)).toMatchObject({ slug: "a-title-that-must-not-reach-the-log" });
+        expect(cache.refreshed).toEqual([]);
+      });
+
+      it.each([
+        ["an address with no letter or digit in it", { address: "?!" }],
+        ["an empty address", { address: "" }],
+        ["an address longer than a title", { address: "a".repeat(201) }],
+        ["no address", {}],
+      ])("refuses %s", async (_name, input) => {
+        const note = await writtenNote();
+        session.owner = { id: "owner" };
+
+        expect(await actions.changeAddressAction({ id: note.id, ...input })).toEqual({ status: "invalid" });
+
+        expect(await getNote(db, note.id)).toMatchObject({ addressChosen: false });
+      });
+
+      it("says so when the note is gone", async () => {
+        session.owner = { id: "owner" };
+        expect(await actions.changeAddressAction({ id: gone, address: "anywhere" })).toEqual({ status: "not-found" });
+      });
+    });
+  });
+
   describe("deleteNoteAction", () => {
     const TITLE = "A title that must not reach the log";
 

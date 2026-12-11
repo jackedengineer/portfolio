@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 
 import { NoteActions } from "@/components/note-actions";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { formatDate, noteNumber } from "@/lib/note-format";
-import { publishedNote, publishedNotes, renderedNote } from "@/server/notes/public";
+import { movedTo, publishedNote, publishedNotes, renderedNote } from "@/server/notes/public";
 import { site } from "@content/site";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -49,7 +49,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function NotePage({ params }: Props) {
   const { slug } = await params;
   // The cheap lookup comes first, so an address that was never published stops here.
-  if (!(await publishedNote(slug))) notFound();
+  if (!(await publishedNote(slug))) {
+    // A note that was moved leaves its old address behind, pointing at the new one.
+    const moved = await movedTo(slug);
+    if (moved) permanentRedirect(`/notes/${moved}`);
+    notFound();
+  }
   const rendered = await renderedNote(slug);
   if (!rendered) notFound();
   const { note, content, toc } = rendered;

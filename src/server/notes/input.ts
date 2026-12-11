@@ -43,4 +43,8 @@ export const noteRef = z.strictObject({ id: noteId });
 export const revisionRef = z.strictObject({ id: noteId, revisionId });
 
 export const restoreInput = z.strictObject({ id: noteId, revisionId, baseVersion });
+/** Publishing names the version too: what goes public is the text the owner was looking at. */
+export const publishInput = z.strictObject({ id: noteId, baseVersion });
+/** The address as the owner typed it. The action tidies it into one, so the limit here is only against abuse. */
+export const addressInput = z.strictObject({ id: noteId, address: oneLine(TITLE_LIMIT) });
 export const deleteInput = z.strictObject({ id: noteId, baseVersion });

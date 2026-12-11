@@ -6,11 +6,9 @@ import { getDb } from "@/db/client";
 
 import { renderMarkdown } from "@/lib/markdown";
 
-import { getPublishedBySlug, listPublished } from "./notes";
+import { getPublishedBySlug, listPublished, listRedirects } from "./notes";
+import { NOTES_TAG } from "./tag";
 import type { PublishedNote } from "./types";
-
-/** Every cached public read carries this tag. Publishing refreshes it. */
-export const NOTES_TAG = "notes";
 
 /*
   What readers see is cached and tagged, so a page costs no query until a note
@@ -35,6 +33,21 @@ export async function publishedNotes(): Promise<PublishedNote[]> {
  */
 export async function publishedNote(slug: string): Promise<PublishedNote | undefined> {
   return (await publishedNotes()).find((note) => note.slug === slug);
+}
+
+/**
+ * Where an address that no longer has a note now leads, if a published note
+ * used to live there. It looks in one cached list, as publishedNote() does.
+ */
+export async function movedTo(slug: string): Promise<string | undefined> {
+  return (await redirects()).find((redirect) => redirect.from === slug)?.to;
+}
+
+async function redirects() {
+  "use cache";
+  cacheTag(NOTES_TAG);
+  cacheLife(LIFETIME);
+  return listRedirects(getDb());
 }
 
 /**
