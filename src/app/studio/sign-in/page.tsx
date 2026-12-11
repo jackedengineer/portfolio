@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+
+import { SignInForm } from "@/components/studio/passkey-forms";
+import { StudioFrame } from "@/components/studio/studio-frame";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 export default function SignInPage() {
   return (
-    <main className="flex flex-col gap-4 pt-[clamp(40px,5.5vw,84px)] pb-[clamp(48px,6vw,88px)]">
-      <h1 className="t-h2">Sign in</h1>
-      <p className="t-lede">Passkey sign-in arrives in the next change.</p>
-    </main>
+    <StudioFrame title="Sign in" narrow>
+      <p className="t-lede">The studio is for the site&apos;s owner. Sign in with the passkey you enrolled.</p>
+      <SignInForm />
+      <p className="text-[15px] text-dim">
+        No passkey yet?{" "}
+        <Link href="/studio/setup" className="underline underline-offset-4">
+          Set one up with the setup token
+        </Link>
+        .
+      </p>
+    </StudioFrame>
   );
 }

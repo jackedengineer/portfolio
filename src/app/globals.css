@@ -150,6 +150,7 @@
   .btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: 56px;
     padding-inline: 28px;
     border-radius: 6px;
@@ -161,6 +162,43 @@
 
   .btn:active {
     transform: scale(0.97);
+  }
+
+  button.btn {
+    cursor: pointer;
+  }
+
+  .btn:disabled {
+    cursor: progress;
+    opacity: 0.65;
+  }
+
+  /* ───── Forms, used by the studio ───── */
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field label {
+    font-weight: 700;
+    font-size: 15px;
+  }
+
+  /* 16px or more, so a phone does not zoom the page when the field is focused. */
+  .input {
+    min-height: 48px;
+    padding-inline: 14px;
+    border: 2px solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    font-size: 17px;
+  }
+
+  .notice-error {
+    color: var(--color-pen-deep);
+    font-weight: 700;
   }
 
   /* Divider tabs along the top edge of the sheet. */
