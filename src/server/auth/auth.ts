@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth/minimal";
 
 import type { Database } from "@/db/database";
 import * as schema from "@/db/schema";
+import { logEvent } from "@/server/log";
 
 import { findOrCreateOwner } from "./enrolment";
 import { enrolmentPlugin } from "./enrolment-plugin";
@@ -32,6 +33,19 @@ const LIMITED_PATHS = [
   "/passkey/verify-authentication",
 ];
 
+/**
+ * What the sign-in library has to say, cut down to what is safe to keep. It
+ * logs the errors it catches, and the error of a failed query quotes the
+ * values the query was given: a session token, when the query was a session
+ * lookup. So its arguments are never logged, and its message only when it is
+ * plainly one of its fixed sentences: one line, with nothing in it long enough
+ * to be a token.
+ */
+function logLibrary(level: string, message: string): void {
+  const fixed = message.length <= 160 && !/[\r\n]/.test(message) && !/[A-Za-z0-9_-]{20,}/.test(message);
+  logEvent("auth.library", { level, said: fixed ? message : null });
+}
+
 /*
   Sign-in for the one owner: passkeys only. There is no password, no email
   link and no social sign-in, so none of those endpoints is switched on.
@@ -47,6 +61,7 @@ export function createAuth(db: Database, settings: AuthSettings) {
     basePath: "/api/auth",
     secret: settings.secret,
     trustedOrigins: [site.origin],
+    logger: { disableColors: true, log: logLibrary },
     database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
     session: {
       expiresIn: SESSION_DAYS * 86_400,
