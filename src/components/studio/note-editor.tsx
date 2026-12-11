@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/input";
 import type { DraftFields, EditableNote } from "@/server/notes/types";
@@ -9,6 +9,9 @@ import type { DraftFields, EditableNote } from "@/server/notes/types";
 import { StateChip } from "./note-list";
 import { SaveProblem, SaveStatus } from "./save-status";
 import { useAutosave } from "./use-autosave";
+
+// Its own file of script, fetched when an editor page opens. No public page asks for it.
+const MarkdownEditor = lazy(() => import("./markdown-editor"));
 
 const LEAVE_QUESTION = "This note has text that is not saved. Leave without saving it?";
 const noSubscription = () => () => {};
@@ -43,6 +46,12 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
     setFields(next);
     edit(next);
   }
+
+  // The editor is created once and keeps the function it was given, so it is handed one that always sees the latest fields.
+  const changeRef = useRef(change);
+  useEffect(() => {
+    changeRef.current = change;
+  });
 
   const clean = state.phase === "saved";
 
@@ -106,15 +115,19 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
   }
 
   const tooLong = fields.body.length > BODY_LIMIT;
+  /*
+    What stands in the editor's place until its script arrives: the same text,
+    to read. Plain text and not a field, so there is never a second control
+    named "Text" in the page, not even the hidden one React keeps while the
+    editor loads.
+  */
+  const standIn = <div className="input textarea editor-body whitespace-pre-wrap">{fields.body}</div>;
   const shownState = note.state === "published" && stored.version !== note.version ? "changed" : note.state;
 
   return (
     <div className="flex flex-col gap-6" onKeyDown={onKeyDown}>
       <div className="editor-bar">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <StateChip state={shownState} />
-          <span className="label label-lg min-w-0 break-all">/notes/{stored.slug}</span>
-        </p>
+        <StateChip state={shownState} />
         <SaveStatus state={state} />
       </div>
 
@@ -129,8 +142,13 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
           maxLength={TITLE_LIMIT}
           readOnly={!hydrated}
           autoComplete="off"
+          aria-describedby={`${id}-address`}
           onChange={(event) => change({ title: event.target.value })}
         />
+        <p id={`${id}-address`} className="hint">
+          Address: <span className="font-mono break-all text-ink">/notes/{stored.slug}</span>.
+          {note.no === null && <> It follows the title until the note is first published.</>}
+        </p>
       </div>
 
       <div className="field">
@@ -184,17 +202,18 @@ export function NoteEditor({ note, projects }: { note: EditableNote; projects: s
       </div>
 
       <div className="field">
-        <label htmlFor={`${id}-body`}>Text</label>
-        <textarea
-          id={`${id}-body`}
-          className="input textarea editor-body"
-          value={fields.body}
-          readOnly={!hydrated}
-          spellCheck
-          aria-describedby={tooLong ? `${id}-body-problem` : undefined}
-          aria-invalid={tooLong}
-          onChange={(event) => change({ body: event.target.value })}
-        />
+        <label id={`${id}-body-label`}>Text</label>
+        <Suspense fallback={standIn}>
+          {hydrated ? (
+            <MarkdownEditor
+              initialText={note.body}
+              labelledBy={`${id}-body-label`}
+              onChange={(body) => changeRef.current({ body })}
+            />
+          ) : (
+            standIn
+          )}
+        </Suspense>
         {tooLong && (
           <p id={`${id}-body-problem`} className="notice-error">
             The text is {fields.body.length.toLocaleString("en")} characters long. The most that can be saved is{" "}

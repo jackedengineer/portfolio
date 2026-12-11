@@ -482,19 +482,21 @@ The fields cannot be typed into until the page's script has taken over, because 
 
 **Description:** Replace the text area with CodeMirror, loaded only inside the studio, with shortcuts and buttons for the blocks notes use.
 
+Found while building: Tab is left unbound, so it always moves to the next control and the editor is never a keyboard trap. Lines are indented with Ctrl+] and Ctrl+[. The editor's look is a CodeMirror theme, because CodeMirror's own styles are outside the site's cascade layer and would win over rules in `globals.css`. Until the editor's script arrives the text is shown as plain text to read.
+
 **Acceptance criteria:**
-- [ ] Undo, redo, bold, italic and link work from the keyboard, and buttons insert a TL;DR, a margin note and a code sample
-- [ ] The editor has a label, and the keyboard can leave it without a mouse
-- [ ] Autosave behaves exactly as in task 20
+- [x] Undo, redo, bold, italic and link work from the keyboard, and buttons insert a TL;DR, a margin note and a code sample
+- [x] The editor has a label, and the keyboard can leave it without a mouse
+- [x] Autosave behaves exactly as in task 20
 
 **Verification:**
-- [ ] `pnpm test:e2e`
-- [ ] Manual check: keyboard-only pass through the editor
+- [x] `pnpm test:e2e`
+- [x] Manual check: keyboard-only pass through the editor
 
 **Dependencies:** Task 20
 
 **Files likely touched:**
-- `src/components/studio/markdown-editor.tsx`, `src/components/studio/editor-commands.ts`
+- `src/components/studio/markdown-editor.tsx`, `src/components/studio/editor-commands.ts`, `src/components/studio/editor-commands.test.ts`
 - `src/components/studio/note-editor.tsx`
 
 **Estimated scope:** Medium

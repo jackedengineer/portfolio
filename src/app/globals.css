@@ -288,11 +288,29 @@
     font-weight: 800;
   }
 
+  /* The text that stands in until the editor's script has loaded. Sized like the editor, whose own look is in markdown-editor.tsx. */
   .editor-body {
     min-height: 60vh;
     font-family: var(--font-mono);
     font-size: 16px;
     line-height: 1.6;
+  }
+
+  /* A button in the editor's toolbar. 44px tall, so a finger can hit it. */
+  .tool {
+    min-height: 44px;
+    padding-inline: 14px;
+    border: var(--rule-light) solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-out);
+  }
+
+  .tool:active {
+    transform: scale(0.97);
   }
 
   /* Divider tabs along the top edge of the sheet. */
@@ -559,7 +577,8 @@
 
   .logrow,
   .btn,
-  .tab {
+  .tab,
+  .tool {
     transition: none;
   }
 }
