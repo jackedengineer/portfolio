@@ -15,6 +15,13 @@
       "when": 1796976359005,
       "tag": "0001_sign-in",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797008814906,
+      "tag": "0002_chosen-address",
+      "breakpoints": true
     }
   ]
 }

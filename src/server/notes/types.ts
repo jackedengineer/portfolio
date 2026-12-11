@@ -42,6 +42,8 @@ export type NoteSummary = {
 export type EditableNote = {
   id: NoteId;
   slug: string;
+  /** True once the owner has picked the address, so it no longer follows the title. */
+  addressChosen: boolean;
   title: string;
   summary: string;
   topic: string | null;
@@ -132,3 +134,24 @@ export type PublishResult =
   | { ok: false; reason: "not-found" }
   | { ok: false; reason: "conflict"; currentVersion: number }
   | { ok: false; reason: "incomplete"; missing: PublishableField[] };
+
+/**
+ * What publishing tells the editor. "too-heavy" is text a public page could
+ * not be sure of drawing in time, which is refused before any reader meets it.
+ */
+export type PublishOutcome =
+  | { status: "published"; no: number }
+  | { status: "incomplete"; missing: PublishableField[] }
+  | { status: "too-heavy" | "conflict" | "not-found" | Refused };
+
+export type UnpublishResult = { ok: true } | { ok: false; reason: "not-found" };
+
+export type UnpublishOutcome = { status: "unpublished" | "not-found" | Refused };
+
+/** "taken" is an address another note has, or one that still leads to another note. */
+export type AddressResult = { ok: true; slug: string } | { ok: false; reason: "not-found" | "taken" };
+
+export type AddressOutcome = { status: "moved"; slug: string } | { status: "taken" | "not-found" | Refused };
+
+/** An address a published note used to have, and the one it has now. */
+export type Redirect = { from: string; to: string };

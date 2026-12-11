@@ -6,6 +6,7 @@ import { notes, redirects, revisions } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
 
 import {
+  changeAddress,
   createNote,
   deleteNote,
   getNote,
@@ -13,10 +14,12 @@ import {
   getRevision,
   listNotes,
   listPublished,
+  listRedirects,
   listRevisions,
   publishNote,
   restoreRevision,
   saveDraft,
+  unpublishNote,
 } from "./notes";
 import type { DraftFields } from "./types";
 
@@ -25,10 +28,21 @@ describe("the notes repository", async () => {
   afterAll(close);
   beforeEach(() => emptyTables(db));
 
+  /** The text writtenNote() gives a note. */
+  const written = (title: string, changes: Partial<DraftFields> = {}): DraftFields => ({
+    title,
+    summary: `About ${title}.`,
+    topic: null,
+    project: null,
+    body: `Body of ${title}.`,
+    ...changes,
+  });
+
   /** A note with enough text to publish, at version 1. */
   async function writtenNote(title: string) {
     const note = await createNote(db, { title });
-    await db.update(notes).set({ summary: `About ${title}.`, body: `Body of ${title}.` }).where(eq(notes.id, note.id));
+    const { summary, body } = written(title);
+    await db.update(notes).set({ summary, body }).where(eq(notes.id, note.id));
     return note;
   }
 
@@ -75,15 +89,56 @@ describe("the notes repository", async () => {
       expect(await publishNote(db, { id: note.id, baseVersion: 1 })).toEqual({ ok: true, no: 1 });
     });
 
-    it("keeps the first-published date and moves the updated date when published again", async () => {
+    it("keeps the first-published date and moves the updated date when new text is published", async () => {
       const note = await writtenNote("Twice");
       const first = new Date("2026-12-01T10:00:00Z");
       const second = new Date("2026-12-05T10:00:00Z");
       await publishNote(db, { id: note.id, baseVersion: 1, now: first });
       expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ publishedAt: first, updatedAt: first });
 
-      await publishNote(db, { id: note.id, baseVersion: 1, now: second });
-      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ publishedAt: first, updatedAt: second });
+      await saveDraft(db, { id: note.id, baseVersion: 1, fields: written("Twice", { body: "Said better." }) });
+      await publishNote(db, { id: note.id, baseVersion: 2, now: second });
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({
+        publishedAt: first,
+        updatedAt: second,
+        body: "Said better.",
+      });
+    });
+
+    describe("when the text is what readers already see", () => {
+      const first = new Date("2026-12-01T10:00:00Z");
+      const later = new Date("2026-12-05T10:00:00Z");
+      const publishes = async (id: NoteId) => (await listRevisions(db, id)).filter((copy) => copy.reason === "publish");
+
+      it("writes nothing: no new copy, and the updated date stays", async () => {
+        const note = await writtenNote("Once");
+        await publishNote(db, { id: note.id, baseVersion: 1, now: first });
+
+        expect(await publishNote(db, { id: note.id, baseVersion: 1, now: later })).toEqual({ ok: true, no: 1 });
+
+        expect(await publishes(note.id)).toHaveLength(1);
+        expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ updatedAt: first });
+      });
+
+      it("writes nothing for text that was changed and then changed back", async () => {
+        const note = await writtenNote("Back again");
+        await publishNote(db, { id: note.id, baseVersion: 1, now: first });
+        await saveDraft(db, { id: note.id, baseVersion: 1, fields: written("Back again", { body: "A detour." }) });
+        await saveDraft(db, { id: note.id, baseVersion: 2, fields: written("Back again") });
+
+        expect(await publishNote(db, { id: note.id, baseVersion: 3, now: later })).toEqual({ ok: true, no: 1 });
+
+        expect(await publishes(note.id)).toHaveLength(1);
+        expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ updatedAt: first });
+      });
+
+      it("is still refused from a stale tab", async () => {
+        const note = await writtenNote("Stale");
+        await publishNote(db, { id: note.id, baseVersion: 1, now: first });
+        await db.update(notes).set({ version: 6 }).where(eq(notes.id, note.id));
+
+        expect(await publishNote(db, { id: note.id, baseVersion: 1, now: later })).toMatchObject({ reason: "conflict" });
+      });
     });
 
     it("publishes the topic and the project with the text", async () => {
@@ -115,6 +170,161 @@ describe("the notes repository", async () => {
 
     it("refuses an id that does not exist", async () => {
       expect(await publishNote(db, { id: missingId, baseVersion: 1 })).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("unpublishNote", () => {
+    it("takes the note away from readers", async () => {
+      const note = await writtenNote("Going quiet");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      expect(await unpublishNote(db, note.id)).toEqual({ ok: true });
+
+      expect(await getPublishedBySlug(db, note.slug)).toBeUndefined();
+      expect(await listPublished(db)).toEqual([]);
+      expect(await getNote(db, note.id)).toMatchObject({ state: "draft", no: 1, body: "Body of Going quiet." });
+    });
+
+    it("keeps the entry number and the first-published date for when it is published again", async () => {
+      const note = await writtenNote("Away and back");
+      const first = new Date("2026-12-01T10:00:00Z");
+      const again = new Date("2026-12-09T10:00:00Z");
+      await publishNote(db, { id: note.id, baseVersion: 1, now: first });
+      await unpublishNote(db, note.id);
+      await publishNote(db, { id: (await writtenNote("Meanwhile")).id, baseVersion: 1 });
+
+      expect(await publishNote(db, { id: note.id, baseVersion: 1, now: again })).toEqual({ ok: true, no: 1 });
+      expect(await getPublishedBySlug(db, note.slug)).toMatchObject({ no: 1, publishedAt: first, updatedAt: again });
+    });
+
+    it("keeps the copy that was public in the history, no longer marked as what readers see", async () => {
+      const note = await writtenNote("Kept on file");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await unpublishNote(db, note.id);
+
+      expect(await listRevisions(db, note.id)).toEqual([expect.objectContaining({ reason: "publish", published: false })]);
+    });
+
+    it("leaves other notes public", async () => {
+      const going = await writtenNote("Going");
+      const staying = await writtenNote("Staying");
+      await publishNote(db, { id: going.id, baseVersion: 1 });
+      await publishNote(db, { id: staying.id, baseVersion: 1 });
+      await unpublishNote(db, going.id);
+
+      expect((await listPublished(db)).map((note) => note.slug)).toEqual(["staying"]);
+    });
+
+    it("changes nothing for a note that is not public, and finds nothing for one that does not exist", async () => {
+      const draft = await writtenNote("Never out");
+      expect(await unpublishNote(db, draft.id)).toEqual({ ok: true });
+      expect(await getNote(db, draft.id)).toMatchObject({ state: "draft", no: null });
+      expect(await unpublishNote(db, missingId)).toEqual({ ok: false, reason: "not-found" });
+    });
+  });
+
+  describe("changeAddress", () => {
+    const redirectRows = () => db.select({ from: redirects.fromSlug, noteId: redirects.noteId }).from(redirects);
+
+    it("moves a published note and sends its old address to the new one", async () => {
+      const note = await writtenNote("First thoughts");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      expect(await changeAddress(db, { id: note.id, slug: "second-thoughts" })).toEqual({ ok: true, slug: "second-thoughts" });
+
+      expect(await getPublishedBySlug(db, "second-thoughts")).toMatchObject({ title: "First thoughts" });
+      expect(await getPublishedBySlug(db, "first-thoughts")).toBeUndefined();
+      expect(await listRedirects(db)).toEqual([{ from: "first-thoughts", to: "second-thoughts" }]);
+    });
+
+    it("sends every earlier address straight to the newest one", async () => {
+      const note = await writtenNote("One");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await changeAddress(db, { id: note.id, slug: "two" });
+      await changeAddress(db, { id: note.id, slug: "three" });
+
+      expect((await listRedirects(db)).sort((a, b) => a.from.localeCompare(b.from))).toEqual([
+        { from: "one", to: "three" },
+        { from: "two", to: "three" },
+      ]);
+    });
+
+    it("removes the redirect that would loop when an address is changed back", async () => {
+      const note = await writtenNote("There");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await changeAddress(db, { id: note.id, slug: "and-back" });
+
+      expect(await changeAddress(db, { id: note.id, slug: "there" })).toEqual({ ok: true, slug: "there" });
+
+      expect(await listRedirects(db)).toEqual([{ from: "and-back", to: "there" }]);
+    });
+
+    it("writes no redirect for a note that was never published, whose address nobody has seen", async () => {
+      const draft = await writtenNote("Working title");
+      expect(await changeAddress(db, { id: draft.id, slug: "final-title" })).toEqual({ ok: true, slug: "final-title" });
+      expect(await redirectRows()).toEqual([]);
+      expect(await getNote(db, draft.id)).toMatchObject({ slug: "final-title" });
+    });
+
+    it("stops a chosen address from following the title", async () => {
+      const draft = await writtenNote("Working title");
+      await changeAddress(db, { id: draft.id, slug: "chosen" });
+
+      const saved = await saveDraft(db, { id: draft.id, baseVersion: 1, fields: written("A different title") });
+
+      expect(saved).toMatchObject({ ok: true, slug: "chosen" });
+      expect(await getNote(db, draft.id)).toMatchObject({ slug: "chosen", addressChosen: true });
+    });
+
+    it("counts keeping the address it has as choosing it", async () => {
+      const draft = await writtenNote("Keep me");
+      expect(await getNote(db, draft.id)).toMatchObject({ addressChosen: false });
+
+      expect(await changeAddress(db, { id: draft.id, slug: "keep-me" })).toEqual({ ok: true, slug: "keep-me" });
+
+      await saveDraft(db, { id: draft.id, baseVersion: 1, fields: written("Renamed") });
+      expect(await getNote(db, draft.id)).toMatchObject({ slug: "keep-me", addressChosen: true });
+      expect(await redirectRows()).toEqual([]);
+    });
+
+    it("refuses an address another note has, and changes nothing", async () => {
+      const note = await writtenNote("Mine");
+      await writtenNote("Theirs");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+
+      expect(await changeAddress(db, { id: note.id, slug: "theirs" })).toEqual({ ok: false, reason: "taken" });
+
+      expect(await getNote(db, note.id)).toMatchObject({ slug: "mine", addressChosen: false });
+      expect(await redirectRows()).toEqual([]);
+    });
+
+    it("refuses an address that still leads to another note", async () => {
+      const moved = await writtenNote("Old home");
+      await publishNote(db, { id: moved.id, baseVersion: 1 });
+      await changeAddress(db, { id: moved.id, slug: "new-home" });
+      const other = await writtenNote("Squatter");
+
+      expect(await changeAddress(db, { id: other.id, slug: "old-home" })).toEqual({ ok: false, reason: "taken" });
+
+      expect(await getNote(db, other.id)).toMatchObject({ slug: "squatter" });
+      expect(await listRedirects(db)).toEqual([{ from: "old-home", to: "new-home" }]);
+    });
+
+    // Two notes asking for one address at the same moment are in e2e/numbering.spec.ts, which has connections that can race.
+
+    it("finds nothing for a note that does not exist", async () => {
+      expect(await changeAddress(db, { id: missingId, slug: "anywhere" })).toEqual({ ok: false, reason: "not-found" });
+    });
+
+    it("lists no redirect to a note readers cannot see", async () => {
+      const note = await writtenNote("Withdrawn");
+      await publishNote(db, { id: note.id, baseVersion: 1 });
+      await changeAddress(db, { id: note.id, slug: "withdrawn-later" });
+      expect(await listRedirects(db)).toHaveLength(1);
+
+      await unpublishNote(db, note.id);
+
+      expect(await listRedirects(db)).toEqual([]);
     });
   });
 
