@@ -83,10 +83,12 @@ export function PublishBar({ state, no, slug, ready, publish, unpublish, changeA
         </div>
       </div>
 
-      {/* Always in the page, so that text put into it is announced. */}
-      <p role="alert" className={problem === null ? undefined : "notice"}>
-        {problem}
-      </p>
+      {/* Added only when there is something to say: the page has one standing alert, for saving. */}
+      {problem !== null && (
+        <p role="alert" className="notice">
+          {problem}
+        </p>
+      )}
 
       <AddressForm slug={slug} everPublic={no !== null} ready={ready} changeAddress={changeAddress} />
 
@@ -185,7 +187,7 @@ function AddressForm({ slug, everPublic, ready, changeAddress }: AddressProps) {
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
-              aria-describedby={`${id}-address-hint ${id}-address-problem`}
+              aria-describedby={problem === null ? `${id}-address-hint` : `${id}-address-hint ${id}-address-problem`}
               aria-invalid={problem !== null}
               onChange={(event) => setAddress(event.target.value)}
             />
@@ -196,9 +198,11 @@ function AddressForm({ slug, everPublic, ready, changeAddress }: AddressProps) {
                 : "Nobody has seen the old address, so it is simply replaced."}
             </p>
           </div>
-          <p id={`${id}-address-problem`} role="alert" className={problem === null ? undefined : "notice-error"}>
-            {problem}
-          </p>
+          {problem !== null && (
+            <p id={`${id}-address-problem`} role="alert" className="notice-error">
+              {problem}
+            </p>
+          )}
           <div className="flex flex-wrap gap-3">
             <button className="btn btn-small" aria-disabled={busy}>
               {busy ? "Saving…" : "Save the address"}
