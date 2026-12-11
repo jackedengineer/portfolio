@@ -2,11 +2,13 @@
 
 Source spec: `spec/SPEC-studio.md` (approved 2026-11-26)
 
+Status: approved on 2026-12-11
+
 Tasks are in `tasks/todo.md`.
 
 ## Overview
 
-The site moves from Markdown files to a Postgres database, gains passkey sign-in for one owner, and gets a studio at `/studio` for writing, versioning and publishing notes. The work is 29 tasks in four modules. Each module is built on its own branch, reviewed, and opened as one pull request.
+The site moves from Markdown files to a Postgres database, gains passkey sign-in for one owner, and gets a studio at `/studio` for writing, versioning and publishing notes. The work is 30 tasks in four modules. Each module is built on its own branch, reviewed, and opened as one pull request.
 
 ## Versions this plan was checked against
 
@@ -115,11 +117,12 @@ Every other library pattern is checked against its documentation in the task tha
 - [ ] Task 22: Live preview from the public renderer
 - [ ] Task 23: Revisions taken while editing
 - [ ] Task 24: History panel with view and restore
+- [ ] Task 24b: Delete a note that was never published
 - [ ] Task 25: Keyboard, screen-size and accessibility pass
 
 #### Checkpoint 3: module complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13 and 14 hold
+- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
 - [ ] Checks, build and browser tests pass
 - [ ] Review agents, including the accessibility agent, have reported and required findings are fixed
 - [ ] Pull request 3 is open
@@ -138,7 +141,7 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 4: V1 complete
 
-- [ ] All 18 success criteria hold, or are listed as unverified with the reason
+- [ ] All 19 success criteria hold, or are listed as unverified with the reason
 - [ ] Checks, build and browser tests pass
 - [ ] Review agents have reported and required findings are fixed
 - [ ] Pull request 4 is open
@@ -165,8 +168,10 @@ Every other library pattern is checked against its documentation in the task tha
 | Passkey tests run only in Chromium with a virtual authenticator | Low | Safari and Firefox are listed as unverified |
 | The script policy has to allow inline scripts, because nonces would stop pages being prebuilt | Low | Stated in the spec as a deferred item |
 
-## Open questions
+## Resolved questions
 
-1. **Deleting a draft.** The spec has no delete. Without one, abandoned drafts stay in the list forever. I suggest adding one rule to the spec: a note that has never been published can be deleted. It would be a small task in module 3. Yes or no?
-2. **Pull request 0.** May I open a pull request for this planning branch (skills, spec, plan, packages) so `main` has them before module 1?
-3. **One more test package.** Success criterion 13 needs axe in the browser tests. That means adding `@axe-core/playwright`, which is not in the spec's package table. Perplex already uses it. May I add it?
+Answered on 2026-12-11.
+
+1. **Deleting a draft.** Yes. A note that has never been published can be deleted. It is task 24b and success criterion 19.
+2. **Pull request 0.** Yes. The planning branch is opened as a pull request.
+3. **One more test package.** Yes. `@axe-core/playwright` is added in task 25.

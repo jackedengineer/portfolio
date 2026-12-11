@@ -549,9 +549,31 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+## Task 24b: Delete a note that was never published
+
+**Description:** Add a delete action for drafts that have never been public. Added after the plan was approved, numbered 24b so later task numbers stay as they are.
+
+**Acceptance criteria:**
+- [ ] A never-published note is deleted, with its revisions, after a confirmation
+- [ ] A note that has an entry number is refused, whether it is public now or not
+- [ ] The action refuses when signed out
+
+**Verification:**
+- [ ] Tests pass: `pnpm vitest run src/server/notes`
+- [ ] `pnpm test:e2e`
+
+**Dependencies:** Task 24
+
+**Files likely touched:**
+- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
+- `src/app/studio/actions.ts`
+- `src/components/studio/note-editor.tsx`
+
+**Estimated scope:** Small
+
 ## Task 25: Keyboard, screen-size and accessibility pass
 
-**Description:** Check the sign-in, setup, list and editor pages with axe, the keyboard and four screen widths, and fix what is found.
+**Description:** Add `@axe-core/playwright`. Check the sign-in, setup, list and editor pages with axe, the keyboard and four screen widths, and fix what is found.
 
 **Acceptance criteria:**
 - [ ] axe reports no serious or critical violation on the four pages
@@ -562,17 +584,17 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - [ ] `pnpm test:e2e` (an accessibility test per page)
 - [ ] Manual check: screenshots at the four widths
 
-**Dependencies:** Task 24
+**Dependencies:** Task 24b
 
 **Files likely touched:**
-- `e2e/a11y.spec.ts`
+- `e2e/a11y.spec.ts`, `package.json`
 - Studio components, as the findings require
 
 **Estimated scope:** Medium
 
 ## Checkpoint 3: module `studio-editor` complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13 and 14 hold
+- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
 - [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
 - [ ] Review agents, including the accessibility agent, have reported, and required findings are fixed
 - [ ] Pull request 3 is open
@@ -674,7 +696,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint 4: Studio V1 complete
 
-- [ ] All 18 success criteria hold, or are listed as unverified with the reason
+- [ ] All 19 success criteria hold, or are listed as unverified with the reason
 - [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
 - [ ] Review agents have reported, and required findings are fixed
 - [ ] Pull request 4 is open

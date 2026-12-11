@@ -70,7 +70,7 @@ Added in V1, all pinned to exact versions:
 | Editor | CodeMirror 6 (`@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`, `@lezer/highlight`) |
 | Keeping server code out of the browser bundle | `server-only` |
 | Running the seed and reset scripts | `tsx` |
-| Tests | `@electric-sql/pglite` (in-memory Postgres), `@playwright/test` (browser tests, not installed yet) |
+| Tests | `@electric-sql/pglite` (in-memory Postgres), `@playwright/test` (browser tests), `@axe-core/playwright` (accessibility checks) |
 
 Public pages are cached with Next.js Cache Components (`'use cache'` and `cacheTag`) and refreshed with `updateTag` when a note is published.
 
@@ -195,6 +195,7 @@ The abuse cases are the first tests written: a change attempted while signed out
 16. Responses carry the headers listed under Security.
 17. `pnpm audit --prod` reports no high or critical finding that is not explained in `docs/decisions/`.
 18. `pnpm check`, `pnpm build` and `pnpm test:e2e` pass.
+19. A note that has never been published can be deleted after a confirmation. A note that has been published cannot be deleted, only unpublished.
 
 Screen-reader behaviour cannot be tested from the build environment. It is listed as unverified until you try it with VoiceOver.
 
@@ -233,4 +234,6 @@ The spec was approved with a one-word reply, so each question is recorded with t
 2. **CI.** V1 adds a GitHub Actions workflow that runs the checks, the build and the browser tests on every pull request.
 3. **Image storage.** Cloudflare R2, in the follow-up. It is not part of V1.
 4. **One spec.** This spec covers all four modules.
+6. **Deleting a draft.** Added on 2026-12-11 as success criterion 19.
+7. **Accessibility test package.** `@axe-core/playwright` approved on 2026-12-11.
 5. **How often to stop.** You approve the spec and then the plan. After that each module is built without stopping, reviewed by the code and security review agents, and opened as one pull request for you to merge. Work pauses in between only for something irreversible or something this spec does not cover.
