@@ -530,11 +530,13 @@ How it was built: the preview is a server action that returns the rendered text,
 
 **Description:** Make the save path store a revision when the last one is more than ten minutes old.
 
-Decided while building: the copy holds the text just saved. A copy of any kind counts towards the ten minutes, so a save soon after a publish keeps nothing. The same text is never kept twice in a row. A save that changes nothing writes nothing at all: no new version, no new date.
+Decided while building: a copy of any kind counts towards the ten minutes, so a save soon after a publish keeps nothing. The same text is never kept twice in a row. A save that changes nothing writes nothing at all: no new version, no new date.
+
+Changed after review: the copy holds the text the save replaces, not the text it stores. Keeping the stored text lost the last text of a sitting, because the next sitting's first keystroke was the save that was "due". The first save of a note therefore keeps nothing, since it replaces no text. The criteria below are reworded to match; ADR-002 has the reasoning.
 
 **Acceptance criteria:**
-- [x] Two saves a minute apart leave one revision
-- [x] Two saves eleven minutes apart leave two
+- [x] Saves of changed text less than ten minutes apart leave one revision
+- [x] A save more than ten minutes after the last revision leaves another, holding the text it replaced
 - [x] A save that changes nothing leaves none
 
 **Verification:**
@@ -634,10 +636,22 @@ Decided while building: the copy holds the text just saved. A copy of any kind c
 
 ## Checkpoint 3: module `studio-editor` complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [ ] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [ ] Review agents, including the accessibility agent, have reported, and required findings are fixed
+- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
+- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
+- [x] Review agents, including the accessibility agent, have reported, and required findings are fixed
 - [ ] Pull request 3 is open
+
+What the three reviews changed, beyond the tasks above:
+
+- **Saving.** A save whose answer is lost is sent again before any newer text, and the server answers a repeat of stored text as saved. The row is locked for a save, a restore and a delete. A delete carries the note's version. "Save now" keeps sending until nothing is waiting. The question the browser asks before leaving with unsaved text now outlives a page being hidden. (ADR-002, ADR-006)
+- **Rendering.** A render stops after four seconds or a hundred levels of nesting, and the studio says so instead of failing. The highlighter moved to Shiki's JavaScript engine so the limit can stop it. The preview asks for one render at a time. (ADR-005)
+- **Sign-in.** A failed session lookup no longer puts the session token in the log or in the error. Signing out in one tab takes the studio off the screen in the others.
+- **Accessibility.** The save line and its problem notice are reachable and announced; focus moves to a chosen history copy; the formatting buttons are a group with visible shortcuts; delete asks in a dialog whose first button keeps the draft; nothing sits under the sticky bar at 320 pixels; long words wrap.
+- **History.** The list shows the 500 newest copies and says so when there are more.
+
+Left for later, none of it required by the spec: a worker thread for rendering, paging for copies older than the newest 500, a longer passkey timeout, page titles per note, an announcement after a delete, `aria-invalid` on the setup token, and dates written out for screen readers.
+
+For module 4: publishing must render the note within a stricter limit than the preview's before it makes anything public.
 
 ---
 

@@ -122,9 +122,9 @@ Every other library pattern is checked against its documentation in the task tha
 
 #### Checkpoint 3: module complete
 
-- [ ] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [ ] Checks, build and browser tests pass
-- [ ] Review agents, including the accessibility agent, have reported and required findings are fixed
+- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
+- [x] Checks, build and browser tests pass
+- [x] Review agents, including the accessibility agent, have reported and required findings are fixed
 - [ ] Pull request 3 is open
 
 ### Module 4: `publishing` (branch `feature/publishing`)
