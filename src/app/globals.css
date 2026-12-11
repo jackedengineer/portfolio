@@ -283,6 +283,15 @@
 
   /* ───── The editor ───── */
 
+  /* Where the note stands with readers, under the bar and above the fields. */
+  .publish-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 20px;
+    border-bottom: var(--rule-light) solid var(--color-ink);
+  }
+
   /* Stays in view while the text scrolls, so "saved or not" is always on screen. */
   .editor-bar {
     position: sticky;

@@ -108,6 +108,8 @@ export function useAutosave(note: { id: NoteId; version: number; slug: string; s
     said,
     say,
     stored,
+    /** For what changes the address or the state without a save: publishing, unpublishing, moving. */
+    store: useCallback((change: Partial<{ slug: string; state: NoteState }>) => setStored((now) => ({ ...now, ...change })), []),
     edit: useCallback((fields: DraftFields) => autosave.current?.edit(fields), []),
     saveNow: useCallback(async () => autosave.current?.saveNow(), []),
     unsaved: useCallback(() => autosave.current?.unsaved() ?? false, []),
