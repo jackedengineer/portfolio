@@ -122,13 +122,14 @@ This replaces the mechanism in ADR-003. Its behaviour stays the same: tagged rea
 This replaces the mechanism in ADR-005. The behaviour stays the same: text that takes too long or is nested too deep is refused as "too heavy", in the preview, the history and on publish.
 
 - Markdown is drawn in a second, small Worker, `jacked-render`, which the site's Worker calls through a service binding. It has no address of its own. It returns the drawn note as data, and the site turns that into the page.
-- **The caller keeps the time.** The site's Worker waits up to 4 seconds for the preview and history, and 2 seconds on publish. If no answer comes, it answers "too heavy" and stops waiting. This works because the drawing runs in another Worker, so the caller's timer keeps running. Inside the drawing Worker the clock does not move while code runs, so it cannot time itself.
-- **The drawing Worker has a CPU limit of 5 seconds**, just above the longest wait. It is the backstop that ends a runaway drawing after the caller has given up.
+- **The caller measures the time.** Inside a Worker the clock stands still while code runs, so a drawing cannot be timed from inside either Worker. A call to another Worker counts as waiting, so the caller's clock moves across it. The site's Worker answers "too heavy" when a drawing took longer than 4 seconds for the preview and history, or 2 seconds on publish, whether or not it finished.
+- **The caller cannot cut a drawing short.** By default both Workers run on the same thread, so the caller waits until the drawing ends. Cloudflare's documentation says so, and task 1 saw it locally.
+- **A CPU limit ends a runaway drawing.** The drawing Worker's limit is 5 seconds. Cloudflare's documentation does not say whether that limit applies to a call through a binding on its own, or whether the time counts against the site's request, and the local runtime enforces neither. Task 17 checks it on the live site with a deliberately slow text. If the time counts against the request, a runaway text ends that request, and the studio says it could not draw that one text instead of "too heavy". That is the fallback the approved spec named, and the owner is asked before it is accepted.
 - The nesting limit and its check do not change, and are answered as "too heavy" as now.
 - The Markdown libraries live only in the drawing Worker. The site's Worker does not bundle them, which also keeps it under the size limit.
 - Tests and `pnpm dev` draw in the same process instead, as now. A production build without the binding refuses to draw rather than falling back.
 
-The approved version of this section had the drawing Worker enforce the 4 seconds with its own CPU limit, and left open whether a call cut off at that limit could be told apart from other failures. Timing in the caller removes that question, so it was changed before planning.
+Two earlier versions of this section did not survive. The approved one had the drawing Worker's CPU limit enforce the 4 seconds. The next had a timer in the caller give up after 4 seconds; task 1 showed that timer cannot fire while the drawing runs.
 
 ### Domain
 

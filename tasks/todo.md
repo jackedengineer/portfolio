@@ -13,11 +13,11 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** In a scratch copy, not on the branch, answer the four questions the plan rests on. (a) With Cache Components off, does a page drawn on request answer on `wrangler dev`, does an unknown address answer 404, and does `revalidateTag` from a server action reach cached data within seconds? (b) Does the adapter honour a rewrite and a redirect that match on the host, and does `wrangler dev` keep the host of a request to `blog.localhost`? (c) Over a service binding to a second Worker that spins, does the caller's timer fire on time, and what does local `wrangler dev` do with `limits.cpu_ms`? (d) Does Chromium reach `blog.localhost`, and does Playwright's request client accept a `Host` header sent to `127.0.0.1`? Record the answers in a "Findings" section of `tasks/plan.md`.
 
 **Acceptance criteria:**
-- [ ] Each of (a)–(d) has a yes or no, with the command and output that showed it
-- [ ] Any "no" has a fallback chosen from the plan's risks table, or the work stops and the owner is asked
+- [x] Each of (a)–(d) has a yes or no, with the command and output that showed it
+- [x] Any "no" has a fallback chosen from the plan's risks table, or the work stops and the owner is asked
 
 **Verification:**
-- [ ] Manual: the findings are reproducible from the commands recorded
+- [x] Manual: the findings are reproducible from the commands recorded
 
 **Dependencies:** None
 
@@ -141,10 +141,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Task 7: The site's Worker asks the drawing Worker and keeps the time
 
-**Description:** One function draws a note for the site. With the binding present it calls the drawing Worker and waits at most 4 seconds, or 2 when publishing; past that it answers "too heavy". Without the binding it draws in process outside production, and refuses in production. The public note page and the studio's preview, history and publish all go through it. Update ADR-005.
+**Description:** One function draws a note for the site. With the binding present it calls the drawing Worker and measures how long the call took; past 4 seconds, or 2 when publishing, it answers "too heavy" whether or not the drawing finished. Without the binding it draws in process outside production, and refuses in production. The public note page and the studio's preview, history and publish all go through it. Update ADR-005.
 
 **Acceptance criteria:**
-- [ ] With a fake binding: a slow answer is "too heavy" at the limit, a refusal is "too heavy", a thrown error is "could not", and a production build without the binding refuses (unit tests)
+- [ ] With a fake binding: an answer slower than the limit is "too heavy", so is a refusal and an error that arrives after the limit, a quick error is "could not", and a production build without the binding refuses (unit tests)
 - [ ] The built site Worker contains none of the Markdown libraries (`cf:size` checks)
 - [ ] On `wrangler dev`, a published note draws and the preview of text nested too deep says "too heavy"
 
@@ -381,6 +381,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [ ] The smoke test passes against `https://blog.jacked.dev`
 - [ ] The `workers.dev` address answers nothing, the drawing Worker has no address, and its CPU limit reads back as 5 seconds
+- [ ] A deliberately slow text in the live studio's preview is answered "too heavy", or, if it ends the request instead, the owner is asked (spec, "Markdown time limit")
 - [ ] A request shows up in Workers Logs as the app's JSON line
 
 **Verification:**

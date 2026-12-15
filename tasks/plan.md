@@ -35,13 +35,33 @@ Facts from the trial build (spec, "What a trial build showed") and from the adap
 
 Every other library pattern is checked against its documentation in the task that first uses it, and the code links to the page.
 
+## Findings from task 1 (2026-12-15)
+
+A minimal Next.js 16.4.6 app, built with `@opennextjs/cloudflare` 1.21.0 and run with `wrangler dev` 4.173.1 (workerd 1.20261208.1), with the adapter's R2, D1 and Durable Object caches, a second Worker behind a service binding, and Hyperdrive pointed at the local Postgres. Nothing from it is committed.
+
+| Question | Answer | How it was shown |
+| --- | --- | --- |
+| (a) Pages drawn on request, 404, and refresh by tag with Cache Components off | **Yes.** Pages marked dynamic answered in 20–90 ms; an unknown note answered 404. `revalidateTag("notes", { expire: 0 })` from a route handler, and `updateTag("notes")` from a server action, showed on both hosts on the next request; an unpublished note answered 404 at once. | `curl` with a `Host` header; a Chromium script that added and removed notes through a server action form |
+| (a) What the tag cache needs | Its D1 table must exist. Without it every read logged `no such table: revalidations` and nothing refreshed. `opennextjs-cloudflare populateCache local` creates it, and deploys must run the same step remotely. | Worker log, then the same check after `populateCache` |
+| (b) Host rules, and does `wrangler dev` keep the host | **Yes to both.** A request with `Host: blog.localhost:8787` reached the app with that host in its URL. `/` on the blog was rewritten to the notes list and `/first` to the note; `/notes/first` redirected to `blog.localhost/first` from the portfolio and to `/first` on the blog; `www.localhost/x/y` redirected to `localhost/x/y`. Every redirect was a single 308. | `curl` against an echo route and each rule |
+| (c) Can the caller's timer fire while the drawing Worker runs | **No.** A 1.3-second loop in the second Worker finished before a 1-second timer in the caller fired, and a 6.5-second loop ran to the end. Both Workers ran on one thread, and the local runtime enforced no CPU limit (`cpu_ms: 3000` was set). Cloudflare's documentation says the same of production: "By default, both Workers run on the same thread of the same Cloudflare server." It does not say whether the called Worker's CPU limit applies on its own. | `/api/draw?n=…` timing the race |
+| (c) Can the caller measure the call afterwards | **Yes.** The caller's clock moved across the call (1279 ms and 6498 ms measured), because a call through a binding counts as waiting. | Same |
+| (d) Chromium on `blog.localhost`, and test-runner requests | **Yes.** Chromium resolved `blog.localhost` itself. Playwright's request client sent `Host: blog.localhost:8787` to `127.0.0.1:8787` and the app saw that host; without it Node failed with `ENOTFOUND`. | A Playwright script |
+| Database through local Hyperdrive | **Yes.** A `pg` client opened inside the request with the binding's connection string, queried and closed. | `/api/pg` |
+
+What changed because of it:
+
+- The time limit measures instead of interrupting (spec, "Markdown time limit", revised). The runaway case is checked on the live site in task 17.
+- Task 2 runs `populateCache local` as part of `cf:preview`, and task 18's deploy runs it remotely.
+- No fallback from the risks table was needed for (a), (b) or (d).
+
 ## Architecture decisions
 
 1. **One Worker for both addresses.** Both share one cache, so a publish refreshes the portfolio's latest notes and the blog together. Two Workers would need two caches kept in step.
 2. **The host picks the route in `next.config.ts`; pages never read the host.** Middleware could route too, but the adapter calls its support for `proxy.ts` experimental, and a page that reads the host cannot be cached.
 3. **Notes sit at the top of `blog.jacked.dev`.** `blog.jacked.dev/notes/<address>` would repeat itself. The price is that a note cannot take the name of a route, which a test enforces.
 4. **The build is hermetic.** It reads no database and draws no Markdown, so CI's build needs no database credentials and a deploy never depends on the database being up. Pages are drawn per request from cached data. This costs a few milliseconds of CPU per page view, and leaves one cache to refresh on publish instead of two.
-5. **Markdown is drawn in its own Worker, and the caller keeps the time.** A Worker's clock stands still while its code runs, so the drawing cannot time itself. The site's Worker waits on a service binding with a timer, and the drawing Worker's CPU limit ends a runaway drawing afterwards.
+5. **Markdown is drawn in its own Worker, and the caller measures the time.** A Worker's clock stands still while its code runs, so a drawing cannot time itself. A call through a service binding counts as waiting, so the site's Worker can measure it and answer "too heavy" afterwards. A CPU limit, not the caller, ends a runaway drawing.
 6. **The renderer splits in two:** Markdown to a tree (the drawing Worker, and tests in process) and tree to page (the site's Worker). The tree is plain data, so it crosses the binding and the cache unchanged.
 7. **One module builds every address.** Links, canonical addresses, feed and sitemap entries and redirects all call it, so moving an address later is one change.
 8. **Least privilege throughout.** The site's database role writes rows only. The CI token deploys only. Secrets go from the tool that makes them straight into the one that stores them.
@@ -68,7 +88,7 @@ The studio plan's threat model still holds. This move adds:
 
 ### Module 1: `cf-runtime` (branch `feature/cf-runtime`)
 
-- [ ] Task 1: Prove the four unknowns on the Workers runtime
+- [x] Task 1: Prove the four unknowns on the Workers runtime
 - [ ] Task 2: Build the site's Worker
 - [ ] Task 3: Open the database connection per request
 - [ ] Task 4: Public caching without Cache Components
@@ -80,7 +100,7 @@ The studio plan's threat model still holds. This move adds:
 
 ### Checkpoint: after task 1
 
-- [ ] Each unknown has an answer, and a fallback is chosen for any that failed. If a fallback changes what the spec promises, stop and ask the owner.
+- [x] Each unknown has an answer, and a fallback is chosen for any that failed. If a fallback changes what the spec promises, stop and ask the owner.
 
 ### Checkpoint: Module 1
 
@@ -135,7 +155,7 @@ You don't need to give me any passwords or use a browser on my behalf: the API t
 | The adapter ignores host conditions in rewrites and redirects | High: the two addresses need another router | Task 1 checks it first. Fallback: a small entry file in front of the adapter that rewrites the request's path by host before Next.js sees it. |
 | `wrangler dev` does not keep the request's host | Medium: the two addresses cannot be tested on the Workers runtime locally | Task 1 checks it. Fallback: the host rules are tested with `next start` locally, and on the real hosts by the smoke test after every deploy. |
 | The data cache refreshes on publish more slowly in D1 than on Node | Medium: success criteria 2 and 3 | Task 4 builds it, task 8 retests the race on the Workers runtime. Fallback: a third refresh, or the adapter's regional cache with a shorter lifetime. |
-| Local Workers do not enforce CPU limits | Low: the backstop cannot be tested locally | The caller's timer, which can be tested, is what answers "too heavy". The CPU limit is checked in the deployed settings in task 17. |
+| It is undocumented whether the drawing Worker's CPU limit applies on its own when called through a binding (confirmed locally: the local runtime enforces no CPU limit) | Medium: a runaway text may end the studio's request instead of answering "too heavy" | The measured time answers "too heavy" for every text that finishes. Task 17 checks a runaway text on the live site; if it ends the request, the owner is asked whether to accept "could not draw" for such texts. |
 | Node cannot resolve `blog.localhost` (confirmed: `ENOTFOUND`) | Low: test-runner requests to the blog fail | Requests go to `127.0.0.1` with the host in the `Host` header (task 1 checks Playwright allows it). Fallback: a hosts entry written by CI only. |
 | A Worker is over 10 MiB | Medium: no deploy | Task 2 measures, `cf:size` fails the build early. Moving the Markdown libraries out removes the largest part. |
 | Neon's free plan sleeps after five idle minutes | Medium: the first save after a pause can take more than a second (criterion 12) | Measured in task 20. If it misses, the owner decides between that and Neon's paid plan. |
