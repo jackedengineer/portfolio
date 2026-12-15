@@ -56,5 +56,6 @@ After the changes, on `wrangler dev`: all 107 browser tests pass, including the 
 - **`next start` can no longer draw a note.** A production build on Node has no drawing Worker and refuses, so the browser tests run on the Workers runtime (`wrangler dev`), here and in CI. `pnpm dev` still draws in process.
 - **Static files are served by Cloudflare, past `next.config.ts`.** Their headers come from `public/_headers`: the hashed build files are kept for a year, and every static file carries `nosniff` and HSTS.
 - **The client address for rate limits comes from `cf-connecting-ip`.** Cloudflare's documentation does not say outright that a visitor cannot set it on a request that reaches a Worker, so the live site is checked before the studio is used (task 17).
+- **Placement.** Smart Placement runs the site's Worker near its back ends when that is faster, since a studio request makes several queries in a row. It only moves the fetch handler; the call to the drawing Worker runs wherever the site's Worker does. The effect is measured after the first deploy (task 17).
 - **More moving parts to deploy.** An R2 bucket, a D1 database, a Hyperdrive configuration and two Workers, in an order the runbook gives (`docs/runbook.md`).
 - **Revisit** when the adapter supports Cache Components fully, which would bring back prebuilt pages.

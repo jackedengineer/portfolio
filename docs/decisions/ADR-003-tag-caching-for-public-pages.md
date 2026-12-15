@@ -48,7 +48,7 @@ The site moved to Cloudflare Workers (ADR-008), whose adapter does not yet fully
 - **The data is cached, the pages are drawn per request.** The public reads in `src/server/notes/public.ts` use `unstable_cache` under the same `notes` tag and the same 300-second lifetime. Every page and file that shows notes is `dynamic = "force-dynamic"`. The studio's actions are unchanged: `updateTag("notes")`, then the refresh six seconds later.
 - **The build reads no database.** There is nothing to prebuild, so the `no-notes-yet` placeholder, `ensureStatic` and the cached year in the footer are gone. `pnpm build` passes with no `DATABASE_URL`.
 - **Dates come back as text.** The cache stores JSON. The cached functions store dates as ISO text and the exported ones turn them back into dates, so callers see one shape, cached or not.
-- **The drawn Markdown is not cached yet.** It is a React element, which JSON cannot hold, so a note's page draws its Markdown on each visit until the renderer returns plain data (tasks 6 and 7, ADR-005).
+- **The drawn Markdown is cached once per published version.** The renderer returns plain data, so the drawing is kept under the note's address and published time, with no tag: a new version is a new entry (ADR-005).
 - **A "not found" is answered per request.** It costs no query: the address is looked up in the one cached list.
 
 ### What this changed in the studio

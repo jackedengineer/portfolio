@@ -14,6 +14,7 @@ Sections marked "not set up yet" are filled in by the go-live tasks (`tasks/todo
 | Page and data cache | The adapter's incremental cache | R2 bucket `jacked-cache` |
 | Tag times | When each cache tag was last refreshed | D1 database `jacked-tags` |
 | Background refreshes | The adapter's queue | Durable Object `DOQueueHandler` |
+| Placement | Smart Placement: runs the site Worker near its back ends when that is faster | `wrangler.jsonc` |
 | Database | Postgres on Neon, Singapore (`ap-southeast-1`) | Not set up yet |
 | Database pooling | Hyperdrive, query caching off | Not set up yet |
 
@@ -83,6 +84,14 @@ pnpm cf:size
 
 `test:e2e` builds both Workers and runs them on the Workers runtime, as CI does. `cf:size` measures the last build against the 10 MiB limit of Workers Paid, and fails if the site's Worker contains any of the Markdown libraries, which belong in the drawing Worker only.
 
+## Hyperdrive
+
+Query caching must be off. With it on, Hyperdrive answers a repeated read from its cache for about a minute, and two of the site's checks are plain reads: the session lookup, so a signed-out or stolen cookie would keep working, and the sign-in limit's counter, which would count from stale numbers. Create the configuration with caching disabled (`--caching-disabled`, or `caching.disabled` in the API), and read it back to confirm.
+
+The configuration holds the database password. Send it on stdin or in an API request body, never on a command line, where it lands in the shell's history and the process list.
+
+Not set up yet (task 16).
+
 ## The database role
 
 The site connects as a role that can read and write rows and cannot change tables. Hyperdrive pools in transaction mode and drops per-session settings, so limits the app would set on its connection are set on the role instead:
@@ -96,6 +105,16 @@ Not set up yet: the role, its grants and the Hyperdrive configuration (task 16).
 ## Before the studio is used
 
 The rate limit on sign-in keys on the client address in `cf-connecting-ip`. Cloudflare's documentation does not say outright that a visitor cannot set that header on a request that reaches a Worker. On the live site, send eleven sign-in attempts from one machine, each with a different forged `cf-connecting-ip`; they must end in a 429. If they do not, stop: the limit can be walked around, and the owner decides what happens next (task 17).
+
+## The cache in R2
+
+Each build writes its entries under its own build ID, and a note's drawing is kept under its address and version. Nothing deletes old ones, so the bucket needs a lifecycle rule that removes objects some weeks old; a live entry is rewritten when it is next needed. Not set up yet (task 16).
+
+A tag refresh that fails to reach D1 is not reported back to the studio: the action still says the note was unpublished. The 5-minute lifetime of every list bounds how long the note can still be served.
+
+## Logs
+
+Workers Logs keep every request (`wrangler.jsonc`, `observability`). After the first deploy, check that a studio request's log does not keep its `cookie` header, which carries the session (task 17).
 
 ## Deploying
 

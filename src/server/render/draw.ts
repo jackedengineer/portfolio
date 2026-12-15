@@ -33,10 +33,13 @@ async function timed(drawer: Drawer, source: string, withinMs: number): Promise<
   });
   try {
     const reply = await Promise.race([
-      drawer.draw(source).then(
-        (answer) => ({ answer }),
-        (error: unknown) => ({ error }),
-      ),
+      // Called inside then(), so a call that throws before it starts is an error like any other.
+      Promise.resolve()
+        .then(() => drawer.draw(source))
+        .then(
+          (answer) => ({ answer }),
+          (error: unknown) => ({ error }),
+        ),
       late,
     ]);
     const ms = Date.now() - start;
@@ -73,10 +76,15 @@ export async function draw(source: string, { withinMs = RENDER_BUDGET_MS } = {})
   if (process.env.NODE_ENV !== "production") {
     if (!onWorkers()) {
       const start = Date.now();
-      const { drawInProcess } = await import("@/lib/markdown-inline");
-      const answer = await drawInProcess(source, withinMs);
-      if (answer.status === "drawn") return answer;
-      return heavy(answer.status, source, Date.now() - start);
+      try {
+        const { drawInProcess } = await import("@/lib/markdown-inline");
+        const answer = await drawInProcess(source, withinMs);
+        if (answer.status === "drawn") return answer;
+        return heavy(answer.status, source, Date.now() - start);
+      } catch (error) {
+        logEvent("note.render", { outcome: "failed", code: errorCode(error), ms: Date.now() - start });
+        return { status: "could-not" };
+      }
     }
   }
   logEvent("note.render", { outcome: "no-drawer" });

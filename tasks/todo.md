@@ -189,12 +189,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Acceptance criteria:**
 - [x] Every browser test passes on the Workers runtime locally, including `publish-race`
-- [ ] CI runs the same suite on the Workers runtime and passes
-- [ ] The pull request lists each changed expectation and why
+- [x] CI runs the same suite on the Workers runtime and passes
+- [x] The pull request lists each changed expectation and why
 
 **Verification:**
 - [x] `pnpm test:e2e`
-- [ ] CI run on the branch
+- [x] CI run on the branch
 
 **Dependencies:** Tasks 5, 7
 
@@ -230,7 +230,9 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint: Module 1
 
-- [ ] Code and security reviews done, required findings fixed
+- [x] Code and security reviews done, required findings fixed
+
+**Reviews:** the code review found two bugs, both fixed with a test that failed first. A live note could answer "not found" when it was published while its page was being drawn, because the drawing did its own read of the notes, and a cached read inside another skips the cache. The drawing now takes the note the page found. And the editor's preview was empty after Back. Also fixed: one read of the notes per request, a returning editor taking the note's current standing, Smart Placement, a drawing call that throws before it starts, and the preview script's exit code. The security review's medium finding (Hyperdrive's query cache) is a setting in task 16 and a live check in task 17. Deferred, with reasons in the pull request: sanitizing the drawn tree again in the site's Worker (needs a new dependency), and a list in the return-refresh code that grows by one entry per visit.
 - [ ] Pull request opened, CI green
 
 ---
@@ -379,7 +381,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [ ] Migrations are applied, and running them again changes nothing
 - [ ] As `jacked_app`, reading and writing rows works, and creating, altering, dropping or truncating a table is refused
-- [ ] The Hyperdrive configuration exists with caching off (read back from the API)
+- [ ] The Hyperdrive configuration exists with caching off (read back from the API). It is created with `--caching-disabled` or the API's `caching.disabled`, and the app role's password reaches it on stdin or through the API, never on a command line. With caching on, a signed-out session cookie would keep working, and the sign-in limit would count from stale reads (security review of module 1)
+- [ ] The R2 bucket has a lifecycle rule that deletes cache entries left behind by old builds
 
 **Verification:**
 - [ ] A script runs the allowed and refused statements as `jacked_app` and prints only pass or fail
@@ -404,6 +407,11 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - [ ] A deliberately slow text in the live studio's preview is answered "too heavy", or, if it ends the request instead, the owner is asked (spec, "Markdown time limit")
 - [ ] A request shows up in Workers Logs as the app's JSON line
 - [ ] Eleven sign-in attempts from one machine, each forging a different `cf-connecting-ip`, end in a 429: a caller cannot choose the address the limit counts (ADR-004 update). If they do not, stop and ask the owner before the studio is used
+- [ ] After signing out, the old session cookie is refused at once (401), which shows Hyperdrive is not caching the session lookup
+- [ ] Workers Logs do not keep the `cookie` header of studio requests
+- [ ] Publishing a long sample note from a cold start stays inside the 2-second limit, measured, since on Workers the drawing Worker's start and highlighter set-up count against it (code review of module 1)
+- [ ] After a drawing is ended by the CPU limit, the next drawing of ordinary text succeeds, so a half-built highlighter does not carry over
+- [ ] Responses carry `cf-placement`, and studio saves are measured with Smart Placement on
 
 **Verification:**
 - [ ] `pnpm smoke https://blog.jacked.dev`

@@ -95,7 +95,7 @@ The studio plan's threat model still holds. This move adds:
 - [x] Task 5: Studio guard without `proxy.ts`
 - [x] Task 6: The drawing Worker
 - [x] Task 7: The site's Worker asks the drawing Worker and keeps the time
-- [ ] Task 8: The browser suite runs on the Workers runtime
+- [x] Task 8: The browser suite runs on the Workers runtime
 - [x] Task 9: Record the hosting decision
 
 ### Checkpoint: after task 1
@@ -104,7 +104,7 @@ The studio plan's threat model still holds. This move adds:
 
 ### Checkpoint: Module 1
 
-- [ ] Every browser test passes on the Workers runtime, locally and in CI
+- [x] Every browser test passes on the Workers runtime, locally and in CI
 - [ ] Code and security reviews done, their findings fixed, pull request opened
 
 ### Module 2: `two-addresses` (branch `feature/two-addresses`)

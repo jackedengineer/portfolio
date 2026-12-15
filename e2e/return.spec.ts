@@ -19,6 +19,19 @@ const { db, pool } = connect(url);
 test.afterAll(() => pool.end());
 
 const saved = (page: Page) => expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible();
+
+/**
+ * Gets the unsaved text stored once the site is back. The page also retries on
+ * its own, and under load that retry can land first and take "Try now" away
+ * mid-click, so either way counts. Pressing the button is tested in editor.spec.
+ */
+async function sendAgain(page: Page) {
+  const tryNow = page.getByRole("button", { name: "Try now" });
+  await expect(async () => {
+    if (await tryNow.isVisible()) await tryNow.click({ timeout: 1_000 });
+    await expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
 const problems = (page: Page) => page.getByRole("main").getByRole("alert").filter({ hasText: /\S/ });
 
 async function writeAndLeave(page: Page, title: string) {
@@ -132,9 +145,9 @@ test.describe("coming back to a note", () => {
     await page.goBack();
     await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Typed while the site was away.");
     await expect(problems(page)).toContainText("did not reach the site");
+    await expect(page.getByRole("button", { name: "Try now" })).toBeVisible();
     await page.unroute(away);
-    await page.getByRole("button", { name: "Try now" }).click();
-    await saved(page);
+    await sendAgain(page);
     expect((await getNote(db, note.id))?.body).toBe("Typed while the site was away.");
   });
 
@@ -161,8 +174,7 @@ test.describe("coming back to a note", () => {
     // Once the text is stored, there is nothing to ask about.
     await page.unroute(away);
     await page.goBack();
-    await page.getByRole("button", { name: "Try now" }).click();
-    await saved(page);
+    await sendAgain(page);
     await page.goForward();
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     let askedAgain = false;

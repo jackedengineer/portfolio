@@ -151,8 +151,8 @@ export function SignOutButton() {
   /*
     Leave only when the server confirms the session is over. Otherwise stay, and say so.
 
-    Leaving is a fresh load of this page, which the guard in front of the studio
-    answers with the sign-in page. Moving there inside the running page would
+    Leaving is a fresh load of this page, which the page's own check of the
+    session answers with a redirect to the sign-in page. Moving there inside the running page would
     not do: the framework keeps the pages that were left, unpublished text
     included, hidden in the document, and Back could show one again.
     https://nextjs.org/docs/app/guides/preserving-ui-state#state-and-authentication

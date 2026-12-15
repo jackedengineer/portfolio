@@ -80,6 +80,16 @@ describe("draw", () => {
       expect(logged).toContainEqual(expect.objectContaining({ event: "note.render", outcome: "failed" }));
     });
 
+    it("answers could not when the call to the drawing Worker throws before it starts", async () => {
+      context.env.RENDER = {
+        draw: vi.fn(() => {
+          throw new Error("Service binding unavailable.");
+        }),
+      };
+      expect(await draw("Text.")).toEqual({ status: "could-not" });
+      expect(logged).toContainEqual(expect.objectContaining({ event: "note.render", outcome: "failed" }));
+    });
+
     it("stops waiting at the limit when the drawing Worker keeps it waiting", async () => {
       vi.useRealTimers();
       context.env.RENDER = { draw: vi.fn(() => new Promise<TreeAnswer>(() => {})) };
@@ -107,6 +117,20 @@ describe("draw", () => {
       vi.stubGlobal("navigator", { userAgent: "Node.js/22" });
       const outcome = await draw("## A heading");
       expect(outcome.status).toBe("drawn");
+    });
+
+    it("answers could not when drawing in process fails for a reason other than the limits", async () => {
+      vi.useRealTimers();
+      vi.stubGlobal("navigator", { userAgent: "Node.js/22" });
+      vi.doMock("@/lib/markdown-inline", () => ({
+        drawInProcess: () => Promise.reject(new TypeError("A bug in the renderer.")),
+      }));
+      try {
+        expect(await draw("Text.")).toEqual({ status: "could-not" });
+        expect(logged).toContainEqual(expect.objectContaining({ event: "note.render", outcome: "failed" }));
+      } finally {
+        vi.doUnmock("@/lib/markdown-inline");
+      }
     });
 
     it("keeps the in-process time limit", async () => {

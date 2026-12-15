@@ -37,4 +37,5 @@ const dev = spawn(
   { env, stdio: "inherit" },
 );
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => dev.kill(signal));
-dev.on("exit", (code) => process.exit(code ?? 0));
+// Stopped by a signal, there is no exit code: report a failure unless it was asked to stop.
+dev.on("exit", (code, signal) => process.exit(code ?? (signal === "SIGINT" || signal === "SIGTERM" ? 0 : 1)));
