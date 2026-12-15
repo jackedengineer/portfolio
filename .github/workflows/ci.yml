@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     # A throwaway Postgres for the browser tests. Nothing here is a real credential.
     services:
@@ -36,6 +36,7 @@ jobs:
     env:
       E2E_DATABASE_URL: postgres://portfolio:ci-only@localhost:5432/portfolio_e2e
       NEXT_TELEMETRY_DISABLED: "1"
+      WRANGLER_SEND_METRICS: "false"
 
     steps:
       # Actions are pinned to a commit, with the release it is in the comment.
@@ -53,6 +54,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Worker types match the Wrangler configs
+        run: pnpm cf:typegen --check
 
       - name: Lint, type check, unit and integration tests
         run: pnpm check
@@ -74,5 +78,10 @@ jobs:
       - name: Install the browser
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Build the site and run the browser tests
+      # Builds both Workers and runs them on the Workers runtime (workerd), as on Cloudflare.
+      - name: Build the Workers and run the browser tests on them
         run: pnpm test:e2e
+
+      # Uses the build the browser tests just made.
+      - name: Worker sizes, and no Markdown code in the site's Worker
+        run: pnpm cf:size

@@ -160,11 +160,11 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [x] With a fake binding: an answer slower than the limit is "too heavy", so is a refusal and an error that arrives after the limit, a quick error is "could not", and a production build without the binding refuses (unit tests)
 - [x] The built site Worker contains none of the Markdown libraries (`cf:size` checks)
-- [ ] On `wrangler dev`, a published note draws and the preview of text nested too deep says "too heavy"
+- [x] On `wrangler dev`, a published note draws and the preview of text nested too deep says "too heavy"
 
 **Verification:**
 - [x] Tests pass: `pnpm vitest run src/server/render src/server/notes src/app/studio`
-- [ ] Manual on `cf:preview`: a note page and the preview
+- [x] Manual on `cf:preview`: a note page and the preview
 
 **Dependencies:** Tasks 4, 6
 
@@ -176,24 +176,24 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
-**Result:** Unit tests and the size check are done. The site's Worker went from 4.67 to 2.14 MiB and carries no Markdown library; `pnpm cf:size` now fails if one comes back. The first build still carried them, because the in-process branch sat in a function of its own and the bundler kept its chunk; the import now sits directly under the `NODE_ENV` test. On `wrangler dev` a published note draws, and a second visit comes from the cache. The preview half of the last criterion needs a signed-in browser, so it is checked by the browser suite on the Workers runtime (task 8). A consequence: a production build on Node (`next start`) has no drawing Worker and refuses to draw, so from here the browser tests run on the Workers runtime.
+**Result:** Unit tests and the size check are done. The site's Worker went from 4.67 to 2.14 MiB and carries no Markdown library; `pnpm cf:size` now fails if one comes back. The first build still carried them, because the in-process branch sat in a function of its own and the bundler kept its chunk; the import now sits directly under the `NODE_ENV` test. On `wrangler dev` a published note draws, and a second visit comes from the cache. The preview half of the last criterion needs a signed-in browser, so the browser suite checks it on the Workers runtime (task 8): `preview.spec.ts` "a note whose text the site gives up on drawing" passes there with text quoted 150 deep. A consequence: a production build on Node (`next start`) has no drawing Worker and refuses to draw, so from here the browser tests run on the Workers runtime.
 
 ## Checkpoint: after tasks 1–7
 
-- [ ] `pnpm check` passes, and every browser test passes on `next start`
-- [ ] On `cf:preview`, by hand: home page, notes list, a note, an unknown address, sign-in
+- [x] `pnpm check` passes, and every browser test passes on `next start` (on the Workers runtime instead from task 7 on, since `next start` can no longer draw)
+- [x] On `cf:preview`, by hand: home page, notes list, a note, an unknown address, sign-in
 
 ## Task 8: The browser suite runs on the Workers runtime
 
 **Description:** The browser tests build both Workers and run them with `wrangler dev`, against the end-to-end database through a local Hyperdrive. CI does the same and runs `cf:size`. `next start` is no longer used by the suite. List every test whose expectation changed, with the reason.
 
 **Acceptance criteria:**
-- [ ] Every browser test passes on the Workers runtime locally, including `publish-race`
+- [x] Every browser test passes on the Workers runtime locally, including `publish-race`
 - [ ] CI runs the same suite on the Workers runtime and passes
 - [ ] The pull request lists each changed expectation and why
 
 **Verification:**
-- [ ] `pnpm test:e2e`
+- [x] `pnpm test:e2e`
 - [ ] CI run on the branch
 
 **Dependencies:** Tasks 5, 7
@@ -204,6 +204,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `package.json`
 
 **Estimated scope:** Medium
+
+**Result:** 107 of 107 browser tests pass on `wrangler dev`, `publish-race` included. The one that failed at first measured script files and could not read a 304: Cloudflare serves the static files itself, past `next.config.ts`, and by default tells browsers to ask again for every one on every visit. `public/_headers` now keeps the build's hashed files for a year, as Next does when it serves them, and adds `nosniff` and HSTS to every static file; a new browser test checks both. CI checks the generated Worker types, runs the suite on the Workers runtime and then `cf:size`.
 
 ## Task 9: Record the hosting decision
 

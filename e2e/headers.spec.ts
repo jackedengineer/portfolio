@@ -18,6 +18,17 @@ test("every response carries the security headers", async ({ request }) => {
   }
 });
 
+test("the site's script files are kept by the browser and not sniffed", async ({ page, request }) => {
+  // On Cloudflare these come straight from static assets, past next.config.ts, so public/_headers sets them.
+  await page.goto("/notes");
+  const script = await page.locator('script[src*="/_next/static/"]').first().getAttribute("src");
+  expect(script, "the page loads no script from /_next/static/").toBeTruthy();
+  const headers = (await request.get(script!)).headers();
+  expect(headers["cache-control"]).toMatch(/max-age=31536000/);
+  expect(headers["cache-control"]).toContain("immutable");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+});
+
 test.describe("under the script policy", () => {
   test.use({ storageState: OWNER_STATE });
 
