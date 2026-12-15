@@ -96,9 +96,9 @@ pnpm cf:build
 pnpm cf:preview
 ```
 
-It serves the site at `http://localhost:8787`, reading its settings from `.env.local`. The site's address is fixed into the build, so to sign in to the studio there, set `NEXT_PUBLIC_SITE_URL=http://localhost:8787` in `.env.local` before `pnpm cf:build`.
+It serves the site at `http://localhost:8787`, reading its settings from `.env.local`. The site's two addresses are fixed into the build, so before `pnpm cf:build` set them to that port in `.env.local`: `NEXT_PUBLIC_SITE_URL=http://localhost:8787` and `NEXT_PUBLIC_BLOG_URL=http://blog.localhost:8787`.
 
-`pnpm build` alone makes the Next.js build. It reads no database, so it needs no settings.
+`pnpm build` alone makes the Next.js build. It reads no database; the only settings it needs are the two addresses, and it stops at once, naming the setting, if either is missing or wrong.
 
 ## Tests
 

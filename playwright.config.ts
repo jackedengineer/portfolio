@@ -25,6 +25,7 @@ if (!databaseUrl) {
 const testEnv = {
   DATABASE_URL: databaseUrl,
   NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
+  NEXT_PUBLIC_BLOG_URL: `http://blog.localhost:${PORT}`,
   BETTER_AUTH_SECRET: E2E_SECRET,
   STUDIO_SETUP_TOKEN: E2E_SETUP_TOKEN,
 };
@@ -52,7 +53,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 600_000,
-    // The build reads NEXT_PUBLIC_SITE_URL, and the database step reads E2E_DATABASE_URL.
+    // The build reads the two origins, and the database step reads E2E_DATABASE_URL.
     env: { ...testEnv, E2E_DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
   },
 });

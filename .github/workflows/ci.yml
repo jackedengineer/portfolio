@@ -62,6 +62,8 @@ jobs:
       - name: Migrate and seed twice, and build with nothing published
         env:
           DATABASE_URL: postgres://portfolio:ci-only@localhost:5432/portfolio_ci
+          NEXT_PUBLIC_SITE_URL: https://jacked.dev
+          NEXT_PUBLIC_BLOG_URL: https://blog.jacked.dev
           PGPASSWORD: ci-only
         run: |
           createdb -h localhost -U portfolio portfolio_ci

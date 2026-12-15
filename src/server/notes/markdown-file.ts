@@ -1,6 +1,8 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
+import { isReserved } from "./slug";
+
 /*
   A note written as a Markdown file with a frontmatter block. Notes live in the
   database; this format is how sample notes are loaded into it.
@@ -30,6 +32,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function parseNoteFile(slug: string, source: string): NoteFile {
   if (!SLUG.test(slug)) throw new Error(`${slug}.md: name the file with lowercase words joined by hyphens`);
+  if (isReserved(slug)) throw new Error(`${slug}.md: the site uses that address for its own pages`);
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source);
   if (!match) throw new Error(`${slug}.md has no frontmatter block`);
   const parsed = frontmatter.safeParse(parseYaml(match[1]));

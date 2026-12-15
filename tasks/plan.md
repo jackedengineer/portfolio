@@ -109,7 +109,7 @@ The studio plan's threat model still holds. This move adds:
 
 ### Module 2: `two-addresses` (branch `feature/two-addresses`)
 
-- [ ] Task 10: Addresses in one place, and reserved addresses
+- [x] Task 10: Addresses in one place, and reserved addresses
 - [ ] Task 11: Route by host
 - [ ] Task 12: Public pages link to the right address
 - [ ] Task 13: Feed, Markdown copies, `llms.txt` and the studio's links

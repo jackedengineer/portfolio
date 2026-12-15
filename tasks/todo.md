@@ -244,12 +244,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `NEXT_PUBLIC_BLOG_URL`, and one module that builds every address: the portfolio's, the blog's, a note's, a note's Markdown copy. The studio refuses a note address that is the name of a top-level route.
 
 **Acceptance criteria:**
-- [ ] The address module gives the right answers for the local and the production origins (unit tests)
-- [ ] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
-- [ ] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
+- [x] The address module gives the right answers for the local and the production origins (unit tests)
+- [x] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
+- [x] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/lib src/server`
+- [x] Tests pass: `pnpm vitest run src/lib src/server`
 
 **Dependencies:** Module 1
 
@@ -259,6 +259,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `src/server/notes/slug.ts`, `src/server/notes/slug.test.ts`
 
 **Estimated scope:** Medium
+
+**Result:** `src/lib/addresses.ts` builds every address from the two origins and has no dependencies, since public pages import it. `next.config.ts` checks both origins first, so `next build` and `next dev` stop with "NEXT_PUBLIC_BLOG_URL must be an origin such as https://example.com" or "… is not set" before anything else; the check lives beside the addresses rather than in `src/server/env.ts` because the browser needs the same values. `api`, `md`, `notes` and `studio` are reserved: a new note or a title that would take one steps to `-2`, moving a note to one is refused with its own message in the studio, and a sample file with such a name is refused. The test lists `src/app`'s folders, so a new route that could hide a note fails it.
 
 ## Task 11: Route by host
 

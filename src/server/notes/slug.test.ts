@@ -1,6 +1,9 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { slugify } from "./slug";
+import { isReserved, slugify } from "./slug";
 
 describe("slugify", () => {
   it.each([
@@ -23,5 +26,24 @@ describe("slugify", () => {
 
   it("cuts a single word that is longer than 80 characters", () => {
     expect(slugify("x".repeat(200))).toBe("x".repeat(80));
+  });
+});
+
+describe("isReserved", () => {
+  // A note sits at the top of the blog, so a note named like a top-level route would be hidden by it.
+  it("covers every top-level route a note's address could be", () => {
+    const app = path.resolve(import.meta.dirname, "../../app");
+    const routes = readdirSync(app, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !/^[(_[@]/.test(entry.name))
+      .map((entry) => entry.name)
+      // A route whose name could never be an address (feed.xml, llms.txt) cannot hide a note.
+      .filter((name) => slugify(name) === name);
+    expect(routes.length).toBeGreaterThan(0);
+    for (const route of routes) expect(isReserved(route), `src/app/${route}`).toBe(true);
+  });
+
+  it("leaves ordinary addresses alone", () => {
+    expect(isReserved("a-like-is-a-pull-request")).toBe(false);
+    expect(isReserved("studio-notes")).toBe(false);
   });
 });

@@ -31,6 +31,10 @@ describe("parseNoteFile", () => {
     expect(() => parseNoteFile("oops", valid.replace("no: 7", "no: 7\ndraft: true"))).toThrow(/oops\.md[\s\S]*draft/);
   });
 
+  it("refuses a file name the site uses for its own pages", () => {
+    expect(() => parseNoteFile("studio", valid)).toThrow("studio.md: the site uses that address for its own pages");
+  });
+
   it("refuses a file name that is not lowercase words joined by hyphens", () => {
     expect(() => parseNoteFile("Not A Slug", valid)).toThrow("lowercase words joined by hyphens");
   });

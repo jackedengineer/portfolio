@@ -5,7 +5,7 @@ import type { NoteId, RevisionId } from "@/db/ids";
 import { notes, redirects, revisions } from "@/db/schema";
 
 import { HISTORY_LIMIT } from "./limits";
-import { slugify } from "./slug";
+import { isReserved, slugify } from "./slug";
 import type {
   AddressResult,
   DeleteResult,
@@ -49,9 +49,10 @@ async function freeSlug(db: Database, base: string, asking?: NoteId): Promise<st
         .where(or(eq(redirects.fromSlug, base), like(redirects.fromSlug, `${base}-%`)))),
     ].map((row) => row.slug),
   );
-  if (!taken.has(base)) return base;
+  const free = (slug: string) => !taken.has(slug) && !isReserved(slug);
+  if (free(base)) return base;
   for (let n = 2; ; n += 1) {
-    if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+    if (free(`${base}-${n}`)) return `${base}-${n}`;
   }
 }
 
@@ -388,6 +389,7 @@ export async function changeAddress(db: Database, input: { id: NoteId; slug: str
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note.slug'))`);
 
     const { slug } = input;
+    if (isReserved(slug)) return { ok: false, reason: "reserved" };
     if (slug !== note.slug) {
       const [holder] = await tx.select({ id: notes.id }).from(notes).where(eq(notes.slug, slug));
       if (holder) return { ok: false, reason: "taken" };
