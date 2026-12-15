@@ -40,3 +40,21 @@ Found by building, and each fixed the way its documentation says:
 - A change made straight in the database shows within five minutes of the next visit. The lifetime was an hour until module 4, when it became the backstop for a refresh that is cut short as well. Changes made through the studio show at once. A deploy clears the cache entirely.
 - The framework stores the "not found" answer for each address it is asked for, tagged `notes`. Publishing a note at that address refreshes the tag and replaces it.
 - The Markdown copy at `/notes/<slug>.md` is rendered per request from cached data. It is plain text, so that costs nothing worth prebuilding.
+
+## Update, 2026-12-15: without Cache Components
+
+The site moved to Cloudflare Workers (ADR-008), whose adapter does not yet fully support Cache Components, so they are off. The alternative turned down above is now the decision.
+
+- **The data is cached, the pages are drawn per request.** The public reads in `src/server/notes/public.ts` use `unstable_cache` under the same `notes` tag and the same 300-second lifetime. Every page and file that shows notes is `dynamic = "force-dynamic"`. The studio's actions are unchanged: `updateTag("notes")`, then the refresh six seconds later.
+- **The build reads no database.** There is nothing to prebuild, so the `no-notes-yet` placeholder, `ensureStatic` and the cached year in the footer are gone. `pnpm build` passes with no `DATABASE_URL`.
+- **Dates come back as text.** The cache stores JSON. The cached functions store dates as ISO text and the exported ones turn them back into dates, so callers see one shape, cached or not.
+- **The drawn Markdown is not cached yet.** It is a React element, which JSON cannot hold, so a note's page draws its Markdown on each visit until the renderer returns plain data (tasks 6 and 7, ADR-005).
+- **A "not found" is answered per request.** It costs no query: the address is looked up in the one cached list.
+
+### What this changed in the studio
+
+With Cache Components the framework kept a page that was left, hidden, and showed it again on Back. Without them it takes the page down, and Back draws it again from the copy it was first drawn from. For the editor that copy is out of date, and its text may not even be stored yet.
+
+- **A note's desk** (`src/components/studio/desk.ts`) now holds what the editor held: the newest text, the saving and its retries, a save problem, where the note stands, whether it was deleted, and CodeMirror's text and undo history. It lives as long as the tab keeps the site's script, so a reload or a sign-out drops it. The editor picks its desk up again on the way back. A desk is kept over the page's copy unless the page brings a newer version and nothing on the desk is waiting to be stored. At most ten are kept; one with unsaved text, or on screen, is never dropped.
+- **The notes list** reads itself again when Back shows a copy this tab has shown before. Each drawing of the list carries a mark of its own to tell the two apart.
+- The browser tests in `e2e/return.spec.ts` are unchanged and pass.

@@ -14,7 +14,7 @@ import { projects } from "@content/site";
 export const metadata: Metadata = { title: "Edit note" };
 
 // The note is read from the database on each visit, behind the session check.
-export const instant = false;
+export const dynamic = "force-dynamic";
 
 export default async function EditNotePage({ params }: { params: Promise<{ id: string }> }) {
   await requireOwner();

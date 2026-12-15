@@ -91,7 +91,7 @@ The studio plan's threat model still holds. This move adds:
 - [x] Task 1: Prove the four unknowns on the Workers runtime
 - [x] Task 2: Build the site's Worker
 - [x] Task 3: Open the database connection per request
-- [ ] Task 4: Public caching without Cache Components
+- [x] Task 4: Public caching without Cache Components
 - [ ] Task 5: Studio guard without `proxy.ts`
 - [ ] Task 6: The drawing Worker
 - [ ] Task 7: The site's Worker asks the drawing Worker and keeps the time

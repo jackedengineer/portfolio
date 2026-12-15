@@ -82,14 +82,14 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Turn off Cache Components and Partial Prefetching, and remove `'use cache'`, `cacheTag`, `cacheLife`, `ensureStatic` and `instant` in the same change, because the build fails with any of them left. The public reads (published notes, one note, a moved address, a note's drawn content) move to `unstable_cache` with the `notes` tag and a 300-second lifetime. Pages that show notes are drawn per request, so the build reads no database. The studio's actions keep `updateTag("notes")` and the later refresh. Update ADR-003.
 
 **Acceptance criteria:**
-- [ ] `pnpm build` succeeds with no `DATABASE_URL` set
-- [ ] A publish, unpublish or move shows on every public page within five seconds, and an unknown address answers 404 (browser tests on `next start`)
-- [ ] Each public read is cached under the `notes` tag with a 300-second lifetime (unit test)
+- [x] `pnpm build` succeeds with no `DATABASE_URL` set
+- [x] A publish, unpublish or move shows on every public page within five seconds, and an unknown address answers 404 (browser tests on `next start`)
+- [x] Each public read is cached under the `notes` tag with a 300-second lifetime (unit test)
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/notes`
-- [ ] Browser tests on `next start`: `public`, `publish`, `publish-race`, `numbering`
-- [ ] `env -u DATABASE_URL pnpm build`
+- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [x] Browser tests on `next start`: `public`, `publish`, `publish-race`, `numbering`
+- [x] `env -u DATABASE_URL pnpm build`
 
 **Dependencies:** Task 3
 
@@ -101,6 +101,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `docs/decisions/ADR-003-tag-caching-for-public-pages.md`
 
 **Estimated scope:** Large. It is one switch: every part has to change together for the build to pass. The edits in each file are small.
+
+**Result:** Done. `pnpm build` passes with no database or secrets set, and every page that shows notes is drawn per request from cached data. The drawn Markdown is cached from task 7, once the renderer returns plain data. Turning Cache Components off also stopped the framework keeping a left page alive, which broke the seven "coming back to a note" browser tests. The editor's text, saving and undo history now live on a per-note desk that outlives the page, and the notes list re-reads itself when Back shows an old copy (ADR-003 update). All 106 browser tests pass unchanged on `next start`.
 
 ## Task 5: Studio guard without `proxy.ts`
 

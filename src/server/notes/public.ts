@@ -1,31 +1,50 @@
 import "server-only";
 
-import { cacheLife, cacheTag } from "next/cache";
+import { unstable_cache } from "next/cache";
 
 import { getDb } from "@/db/client";
 
 import { renderMarkdown } from "@/lib/markdown";
 
-import { getPublishedBySlug, listPublished, listRedirects } from "./notes";
+import { listPublished, listRedirects } from "./notes";
 import { NOTES_TAG } from "./tag";
 import type { PublishedNote } from "./types";
 
 /*
-  What readers see is cached and tagged, so a page costs no query until a note
-  is published, unpublished or moved. The lifetime is a backstop for whatever
-  a tag refresh misses: a change made straight in the database, or a refresh
-  cut short by the server stopping. Such a change shows within five minutes
-  of the next visit, and nothing older than a day is ever served.
-  https://nextjs.org/docs/app/api-reference/directives/use-cache
-  https://nextjs.org/docs/app/api-reference/functions/cacheLife
+  What readers see is cached and tagged, so a page costs no query until a note is published, unpublished or
+  moved, which refreshes the tag (src/app/studio/actions.ts). The 300-second lifetime is a backstop for
+  whatever a tag refresh misses, such as a change made straight in the database.
+
+  This is the tagged data cache that works without Cache Components, which the Workers adapter does not
+  fully support yet (ADR-003, ADR-008).
+  https://nextjs.org/docs/app/guides/caching-without-cache-components#unstable_cache-for-non-fetch-functions
 */
-const LIFETIME = { stale: 300, revalidate: 300, expire: 86_400 };
+const CACHED = { tags: [NOTES_TAG], revalidate: 300 };
+
+/*
+  The cache stores JSON and gives back the parsed copy, so a cached read keeps dates as text and the
+  functions below turn them back into dates. Every caller sees the same shape, cached or not.
+*/
+type Stored = Omit<PublishedNote, "publishedAt" | "updatedAt"> & { publishedAt: string; updatedAt: string };
+
+const store = (note: PublishedNote): Stored => ({
+  ...note,
+  publishedAt: note.publishedAt.toISOString(),
+  updatedAt: note.updatedAt.toISOString(),
+});
+
+const revive = (note: Stored): PublishedNote => ({
+  ...note,
+  publishedAt: new Date(note.publishedAt),
+  updatedAt: new Date(note.updatedAt),
+});
+
+const cachedNotes = unstable_cache(async () => (await listPublished(getDb())).map(store), ["public.notes"], CACHED);
+
+const cachedRedirects = unstable_cache(async () => listRedirects(getDb()), ["public.redirects"], CACHED);
 
 export async function publishedNotes(): Promise<PublishedNote[]> {
-  "use cache";
-  cacheTag(NOTES_TAG);
-  cacheLife(LIFETIME);
-  return listPublished(getDb());
+  return (await cachedNotes()).map(revive);
 }
 
 /**
@@ -41,27 +60,16 @@ export async function publishedNote(slug: string): Promise<PublishedNote | undef
  * used to live there. It looks in one cached list, as publishedNote() does.
  */
 export async function movedTo(slug: string): Promise<string | undefined> {
-  return (await redirects()).find((redirect) => redirect.from === slug)?.to;
-}
-
-async function redirects() {
-  "use cache";
-  cacheTag(NOTES_TAG);
-  cacheLife(LIFETIME);
-  return listRedirects(getDb());
+  return (await cachedRedirects()).find((redirect) => redirect.from === slug)?.to;
 }
 
 /**
- * A published note with its Markdown already rendered. Rendering is cached
- * with the note, so the syntax highlighter runs once per publish, not per visit.
- * Call it only for an address publishedNote() found: each new argument is a
- * cache entry and a query.
+ * A published note with its Markdown drawn. The note comes from the cached list. The drawing is not cached
+ * yet: it is a React element, which the cache's JSON cannot hold, until the renderer returns plain data
+ * (tasks/todo.md, tasks 6 and 7).
  */
 export async function renderedNote(slug: string) {
-  "use cache";
-  cacheTag(NOTES_TAG);
-  cacheLife(LIFETIME);
-  const note = await getPublishedBySlug(getDb(), slug);
+  const note = await publishedNote(slug);
   if (!note) return undefined;
   return { note, ...(await renderMarkdown(note.body)) };
 }

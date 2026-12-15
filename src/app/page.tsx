@@ -8,6 +8,13 @@ import { WorkLog } from "@/components/work-log";
 import { publishedNotes } from "@/server/notes/public";
 import { projects, site } from "@content/site";
 
+/*
+  Drawn for each request from the cached notes (src/server/notes/public.ts), so nothing here reads the
+  database at build time and a publish shows on the next visit.
+  https://nextjs.org/docs/app/guides/caching-without-cache-components#dynamic
+*/
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const notes = await publishedNotes();
   const latest = notes.slice(0, 4);
