@@ -21,7 +21,9 @@
 
   "services": [
     // The adapter calls the Worker itself to refresh pages in the background.
-    { "binding": "WORKER_SELF_REFERENCE", "service": "jacked" }
+    { "binding": "WORKER_SELF_REFERENCE", "service": "jacked" },
+    // The drawing Worker, which turns a note's Markdown into an HTML tree (workers/render).
+    { "binding": "RENDER", "service": "jacked-render" }
   ],
 
   // The adapter's caches: entries in R2, tag times in D1, background refreshes in a Durable Object.

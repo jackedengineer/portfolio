@@ -134,13 +134,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Split the renderer into Markdown-to-tree and tree-to-page. Add the Worker `jacked-render` that runs Markdown-to-tree behind an RPC method and answers with the tree, or with a refusal for nesting too deep. It has no address, and a CPU limit of 5 seconds. Tests and `pnpm dev` keep drawing in process, with the existing `node:vm` limit in a file only Node loads.
 
 **Acceptance criteria:**
-- [ ] For every case in the existing renderer tests, the tree turned into a page matches today's output
-- [ ] The drawing Worker builds, is under 10 MiB, and answers a sample note through a binding on `wrangler dev`
-- [ ] Nesting deeper than 100 levels comes back as a refusal, not an error
+- [x] For every case in the existing renderer tests, the tree turned into a page matches today's output
+- [x] The drawing Worker builds, is under 10 MiB, and answers a sample note through a binding on `wrangler dev`
+- [x] Nesting deeper than 100 levels comes back as a refusal, not an error
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/lib`
-- [ ] `pnpm cf:build && pnpm cf:size`
+- [x] Tests pass: `pnpm vitest run src/lib`
+- [x] `pnpm cf:build && pnpm cf:size`
 
 **Dependencies:** Task 2
 
@@ -151,17 +151,19 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+**Result:** Done. Every renderer test case and all four sample notes matched today's output byte for byte, after a JSON round trip like the cache and the binding make. The drawing Worker is 0.30 MiB compressed. On `wrangler dev` the site draws the full sample note through it, with highlighting, the TL;DR, margin notes and headings. Shiki is built from its core with the fifteen languages loaded one by one, which is what keeps the drawing Worker small. A shared file, `src/lib/markdown-shared.ts`, holds the limits and types both halves need, so the site never imports the tree half.
+
 ## Task 7: The site's Worker asks the drawing Worker and keeps the time
 
 **Description:** One function draws a note for the site. With the binding present it calls the drawing Worker and measures how long the call took; past 4 seconds, or 2 when publishing, it answers "too heavy" whether or not the drawing finished. Without the binding it draws in process outside production, and refuses in production. The public note page and the studio's preview, history and publish all go through it. Update ADR-005.
 
 **Acceptance criteria:**
-- [ ] With a fake binding: an answer slower than the limit is "too heavy", so is a refusal and an error that arrives after the limit, a quick error is "could not", and a production build without the binding refuses (unit tests)
-- [ ] The built site Worker contains none of the Markdown libraries (`cf:size` checks)
+- [x] With a fake binding: an answer slower than the limit is "too heavy", so is a refusal and an error that arrives after the limit, a quick error is "could not", and a production build without the binding refuses (unit tests)
+- [x] The built site Worker contains none of the Markdown libraries (`cf:size` checks)
 - [ ] On `wrangler dev`, a published note draws and the preview of text nested too deep says "too heavy"
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/server/render src/server/notes src/app/studio`
+- [x] Tests pass: `pnpm vitest run src/server/render src/server/notes src/app/studio`
 - [ ] Manual on `cf:preview`: a note page and the preview
 
 **Dependencies:** Tasks 4, 6
@@ -173,6 +175,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `docs/decisions/ADR-005-a-time-limit-on-rendering.md`
 
 **Estimated scope:** Medium
+
+**Result:** Unit tests and the size check are done. The site's Worker went from 4.67 to 2.14 MiB and carries no Markdown library; `pnpm cf:size` now fails if one comes back. The first build still carried them, because the in-process branch sat in a function of its own and the bundler kept its chunk; the import now sits directly under the `NODE_ENV` test. On `wrangler dev` a published note draws, and a second visit comes from the cache. The preview half of the last criterion needs a signed-in browser, so it is checked by the browser suite on the Workers runtime (task 8). A consequence: a production build on Node (`next start`) has no drawing Worker and refuses to draw, so from here the browser tests run on the Workers runtime.
 
 ## Checkpoint: after tasks 1–7
 

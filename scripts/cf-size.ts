@@ -1,5 +1,6 @@
 /*
-  Fails if a built Worker is over its size budget. Run after `pnpm cf:build`.
+  Fails if a built Worker is over its size budget, or if the site's Worker carries the Markdown libraries,
+  which belong to the drawing Worker alone (ADR-005). Run after `pnpm cf:build`.
   Workers Paid allows 10 MiB per Worker after compression; Wrangler bundles each Worker the way a deploy
   would (`--dry-run --outdir`) and this measures the compressed size of what it would upload.
 */
@@ -12,8 +13,18 @@ import { gzipSync } from "node:zlib";
 const MiB = 1024 * 1024;
 const BUDGET = 10 * MiB;
 
-/** Each Worker and the configuration that builds it. */
-const WORKERS = [{ name: "jacked", config: "wrangler.jsonc" }];
+/*
+  Text that survives bundling and minifying, from the parser (unified, micromark), the syntax trees (mdast)
+  and the highlighter (Shiki and its grammars). Any of it in the site's Worker means a Markdown library was
+  bundled into it.
+*/
+const MARKDOWN_LIBRARIES = ["without `parser`", "micromark", "mdast", "ShikiError", "scopeName"];
+
+/** Each Worker, the configuration that builds it, and text its bundle must not contain. */
+const WORKERS = [
+  { name: "jacked", config: "wrangler.jsonc", mustNotContain: MARKDOWN_LIBRARIES },
+  { name: "jacked-render", config: "workers/render/wrangler.jsonc", mustNotContain: [] },
+];
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -36,6 +47,12 @@ for (const worker of WORKERS) {
     const over = compressed > BUDGET;
     failed ||= over;
     console.log(`${worker.name}: ${(compressed / MiB).toFixed(2)} MiB compressed, budget ${BUDGET / MiB} MiB${over ? " — OVER" : ""}`);
+    const code = uploaded.filter((f) => f.endsWith(".js") || f.endsWith(".mjs")).map((f) => readFileSync(f, "utf8"));
+    const found = worker.mustNotContain.filter((marker) => code.some((text) => text.includes(marker)));
+    if (found.length > 0) {
+      failed = true;
+      console.log(`${worker.name}: carries Markdown libraries, found ${found.map((m) => JSON.stringify(m)).join(", ")}`);
+    }
   } finally {
     rmSync(outdir, { recursive: true, force: true });
   }

@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { parseArgs, parseEnv } from "node:util";
 
 /** Every Worker that runs together, the site's first. */
-const WORKER_CONFIGS = ["wrangler.jsonc"];
+const WORKER_CONFIGS = ["wrangler.jsonc", "workers/render/wrangler.jsonc"];
 
 const { values } = parseArgs({
   options: {

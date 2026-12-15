@@ -4,7 +4,9 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/database";
 import { notes } from "@/db/schema";
 import { createTestDatabase, emptyTables } from "@/db/testing";
-import { RENDER_BUDGET_MS, renderMarkdown } from "@/lib/markdown";
+import { pageOf } from "@/lib/markdown";
+import { drawInProcess } from "@/lib/markdown-inline";
+import { RENDER_BUDGET_MS } from "@/lib/markdown-shared";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { BODY_LIMIT } from "@/server/notes/limits";
 import {
@@ -18,6 +20,7 @@ import {
   saveDraft,
 } from "@/server/notes/notes";
 import { PUBLISH_BUDGET_MS } from "@/server/notes/studio-render";
+import { draw } from "@/server/render/draw";
 
 const { Redirected, session, database, cache } = vi.hoisted(() => {
   /** Stands in for the framework's redirect, which works by throwing. */
@@ -54,10 +57,11 @@ vi.mock("next/server", () => ({
     cache.afterwards.push(work);
   },
 }));
-// The real renderer, watched: publishing has to hand it the shorter limit.
-vi.mock("@/lib/markdown", async (original) => {
-  const real = await original<typeof import("@/lib/markdown")>();
-  return { ...real, renderMarkdown: vi.fn(real.renderMarkdown) };
+vi.mock("server-only", () => ({}));
+// The real drawing, watched: publishing has to hand it the shorter limit.
+vi.mock("@/server/render/draw", async (original) => {
+  const real = await original<typeof import("@/server/render/draw")>();
+  return { ...real, draw: vi.fn(real.draw) };
 });
 
 vi.mock("next/navigation", () => ({
@@ -232,7 +236,9 @@ describe("the studio's actions", async () => {
       const outcome = await actions.previewAction({ body });
 
       if (outcome.status !== "rendered") throw new Error(`expected a rendering, got "${outcome.status}"`);
-      expect(renderToStaticMarkup(outcome.content)).toBe(renderToStaticMarkup((await renderMarkdown(body)).content));
+      const drawn = await drawInProcess(body);
+      if (drawn.status !== "drawn") throw new Error(drawn.status);
+      expect(renderToStaticMarkup(outcome.content)).toBe(renderToStaticMarkup(pageOf(drawn.drawing).content));
       expect(renderToStaticMarkup(outcome.content)).toContain('class="note-tldr"');
     });
 
@@ -429,11 +435,11 @@ describe("the studio's actions", async () => {
       it("draws the note first in half the time a public page allows, so one that passes has room to spare", async () => {
         const note = await writtenNote("Drawn before it is public.");
         session.owner = { id: "owner" };
-        vi.mocked(renderMarkdown).mockClear();
+        vi.mocked(draw).mockClear();
 
         await actions.publishAction({ id: note.id, baseVersion: 1 });
 
-        expect(vi.mocked(renderMarkdown).mock.calls).toEqual([["Drawn before it is public.", { withinMs: PUBLISH_BUDGET_MS }]]);
+        expect(vi.mocked(draw).mock.calls).toEqual([["Drawn before it is public.", { withinMs: PUBLISH_BUDGET_MS }]]);
         expect(PUBLISH_BUDGET_MS).toBeLessThanOrEqual(RENDER_BUDGET_MS / 2);
       });
 

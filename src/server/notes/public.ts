@@ -4,7 +4,9 @@ import { unstable_cache } from "next/cache";
 
 import { getDb } from "@/db/client";
 
-import { renderMarkdown } from "@/lib/markdown";
+import { pageOf } from "@/lib/markdown";
+import type { Drawing } from "@/lib/markdown-shared";
+import { draw } from "@/server/render/draw";
 
 import { listPublished, listRedirects } from "./notes";
 import { NOTES_TAG } from "./tag";
@@ -64,12 +66,27 @@ export async function movedTo(slug: string): Promise<string | undefined> {
 }
 
 /**
- * A published note with its Markdown drawn. The note comes from the cached list. The drawing is not cached
- * yet: it is a React element, which the cache's JSON cannot hold, until the renderer returns plain data
- * (tasks/todo.md, tasks 6 and 7).
+ * A published note's drawing, cached with the rest. The arguments are part of the cache's key: the address,
+ * and when the text readers see was published, so a new version is drawn anew. A drawing that fails throws,
+ * and the cache keeps nothing: the next visit tries again.
  */
+const cachedDrawing = unstable_cache(
+  async (slug: string, published: string): Promise<Drawing | null> => {
+    const note = await publishedNote(slug);
+    if (!note || note.updatedAt.toISOString() !== published) return null;
+    const outcome = await draw(note.body);
+    if (outcome.status !== "drawn") throw new Error(`The published note could not be drawn: ${outcome.status}.`);
+    return outcome.drawing;
+  },
+  ["public.drawing"],
+  CACHED,
+);
+
+/** A published note with its Markdown drawn as the page's elements. */
 export async function renderedNote(slug: string) {
   const note = await publishedNote(slug);
   if (!note) return undefined;
-  return { note, ...(await renderMarkdown(note.body)) };
+  const drawing = await cachedDrawing(slug, note.updatedAt.toISOString());
+  if (!drawing) return undefined;
+  return { note, ...pageOf(drawing) };
 }

@@ -6,7 +6,7 @@ import { after } from "next/server";
 
 import { getDb } from "@/db/client";
 import type { NoteId } from "@/db/ids";
-import { RENDER_BUDGET_MS } from "@/lib/markdown";
+import { RENDER_BUDGET_MS } from "@/lib/markdown-shared";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";

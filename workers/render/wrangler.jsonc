@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The drawing Worker. The site's Worker reaches it through the RENDER binding (../../wrangler.jsonc).
+  "name": "jacked-render",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  // No address: nothing but the site's Worker may call it.
+  "workers_dev": false,
+  "preview_urls": false,
+  // A drawing that runs past this is ended by the platform. The site answers "too heavy" after 4 seconds
+  // of its own clock whatever happens here (ADR-005).
+  "limits": { "cpu_ms": 5000 },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}
