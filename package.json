@@ -26,6 +26,7 @@
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "tsx scripts/cf-preview.ts",
     "cf:size": "tsx scripts/cf-size.ts",
+    "cf:deploy": "tsx scripts/deploy.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke/run.ts"
   },
   "dependencies": {

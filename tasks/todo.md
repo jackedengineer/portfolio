@@ -477,10 +477,17 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Files likely touched:**
 - `.github/workflows/ci.yml`
-- `package.json`
+- `package.json`, `scripts/deploy.ts`
 - `docs/runbook.md`
 
 **Estimated scope:** Medium
+
+**Built ahead, before the accounts exist:** `pnpm cf:deploy` and the `deploy` job. Tried locally against Postgres 16:
+- A database whose first migration fails stops the script at that step: Postgres's reason is printed, and the build is untouched.
+- A dry run on an empty database migrates, builds, and has Wrangler check both Workers (2.15 MiB and 0.30 MiB compressed).
+- A real run refuses while the Wrangler configs hold placeholder IDs, naming each one.
+
+CI on `main` no longer cancels a running workflow, so a deploy cannot be stopped midway. The secrets are named `CLOUDFLARE_API_TOKEN` and `DATABASE_OWNER_URL` (runbook, "Deploying"). Still to do on the accounts: the first deploy from CI, and a timed rollback.
 
 ## Task 19: Move `jacked.dev` and `www.jacked.dev`
 

@@ -146,7 +146,32 @@ The browser tests run it against the local build (`e2e/smoke.spec.ts`), so a smo
 
 ## Deploying
 
-Not set up yet (tasks 17 and 18). The order matters: the drawing Worker first, because the site's Worker binds to it; then the adapter's cache tables and entries (`opennextjs-cloudflare populateCache remote`); then the site's Worker.
+Every push to `main` deploys, once the checks and browser tests in the same run have passed (`.github/workflows/ci.yml`, job `deploy`). One deploy runs at a time, and a deploy that has started is never cancelled; a newer push waits for it. The job runs `pnpm cf:deploy`, which:
+
+1. Refuses if a Wrangler config still has a placeholder ID or no `account_id`.
+2. Applies the migrations as the owner role. If one fails, nothing is deployed. Migrations only add, so the Workers already live keep working against the newer schema.
+3. Builds.
+4. Deploys the drawing Worker, because the site's Worker binds to it.
+5. Deploys the site's Worker through the adapter, which first fills the remote cache: the tag table in D1 and the prebuilt pages in R2.
+6. Runs the smoke test on each address in `SMOKE_ADDRESSES`. Until `jacked.dev` moves to the Worker (task 19), that is the blog alone.
+
+`pnpm cf:deploy --dry-run` does the same up to Wrangler, which checks both Workers without uploading them, and skips the smoke test. It still applies the migrations to whatever `DATABASE_URL` points at, so point it at a local database.
+
+GitHub needs two Actions secrets, which the owner adds in the repository's settings (Settings → Secrets and variables → Actions):
+
+| Secret | What it is |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | The CI token: deploy rights on the two Workers and the cache, nothing on DNS (task 18) |
+| `DATABASE_OWNER_URL` | Neon's connection string for the owner role, used only to apply migrations |
+
+## First deploy
+
+Not done yet (task 17). Nothing exists on Cloudflare before it, so the resources are made once, by hand, and this is the only deploy that does not come from CI:
+
+1. Create the R2 bucket `jacked-cache` and the D1 database `jacked-tags`, and put the D1 ID and the account ID in `wrangler.jsonc` (and the account ID in `workers/render/wrangler.jsonc`). Neither is a secret.
+2. Create the Hyperdrive configuration and put its ID in `wrangler.jsonc` (task 16).
+3. Set the site Worker's secrets: `BETTER_AUTH_SECRET`, and `STUDIO_SETUP_TOKEN` until the passkey is enrolled (task 20).
+4. Run `pnpm cf:deploy` with `SMOKE_ADDRESSES=https://blog.jacked.dev`, then attach `blog.jacked.dev` to the Worker as a Custom Domain, and run the smoke test again.
 
 ## Rolling back
 
