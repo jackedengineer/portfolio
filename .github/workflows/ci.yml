@@ -55,9 +55,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Worker types match the Wrangler configs
-        run: pnpm cf:typegen --check
-
       - name: Lint, type check, unit and integration tests
         run: pnpm check
 
@@ -82,6 +79,9 @@ jobs:
       - name: Build the Workers and run the browser tests on them
         run: pnpm test:e2e
 
-      # Uses the build the browser tests just made.
+      # These two use the build the browser tests just made. The types refer to the built site Worker.
+      - name: Worker types match the Wrangler configs
+        run: pnpm cf:typegen --check
+
       - name: Worker sizes, and no Markdown code in the site's Worker
         run: pnpm cf:size

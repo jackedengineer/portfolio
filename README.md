@@ -1,6 +1,6 @@
 # jackedengineer
 
-The portfolio and notes site. Next.js 16, React 19, Tailwind CSS 4, TypeScript.
+The portfolio and notes site. Next.js 16, React 19, Tailwind CSS 4, TypeScript, Postgres. It runs on Cloudflare Workers (ADR-008); how it is set up there is in `docs/runbook.md`.
 
 ```bash
 pnpm install
@@ -14,7 +14,7 @@ pnpm dev
 pnpm check
 ```
 
-`pnpm build` makes the production build. It reads the database, so it needs `DATABASE_URL` too.
+`pnpm dev` runs the site on Node, which is the quickest way to change pages. To run it the way Cloudflare does, see [Running it as on Cloudflare](#running-it-as-on-cloudflare).
 
 ## Where things are
 
@@ -27,15 +27,18 @@ pnpm check
 | Every read and write of notes | `src/server/notes/` |
 | Colours, typefaces and motion (the whole look) | `src/styles/theme.css` |
 | Pages | `src/app/` |
-| Markdown rendering | `src/lib/markdown.tsx` |
+| Markdown to an HTML tree (runs in the drawing Worker) | `src/lib/markdown-tree.ts`, `workers/render/` |
+| HTML tree to page, and the time limit on drawing | `src/lib/markdown.tsx`, `src/server/render/draw.ts` |
+| Cloudflare settings: the two Workers, the cache, static file headers | `wrangler.jsonc`, `workers/render/wrangler.jsonc`, `open-next.config.ts`, `public/_headers` |
+| How it runs on Cloudflare, and how to deploy it | `docs/runbook.md` |
 | The spec, the plan and the decisions behind them | `spec/`, `tasks/`, `docs/decisions/` |
 
 ## The database
 
-`pnpm dev` and `pnpm build` need a Postgres. Put its address in `.env.local`:
+The site needs a Postgres (16 is what CI uses). Copy the example settings and put the database's address in `DATABASE_URL`:
 
 ```bash
-echo 'DATABASE_URL=postgres://user:password@host:5432/database' > .env.local
+cp .env.example .env.local
 ```
 
 ```bash
@@ -85,17 +88,35 @@ A passkey is tied to the site's address. One made on `localhost` does not work o
 
 A published change shows on the note's page, the home page, the notes list, the feed, the sitemap, `llms.txt` and the Markdown copy within a few seconds, with no deploy.
 
+## Running it as on Cloudflare
+
+The site is two Workers: the app itself, and a small one that draws notes (ADR-008). This builds both and runs them on the Workers runtime locally, with local copies of the cache and Hyperdrive pointed at `DATABASE_URL`. It needs no Cloudflare account.
+
+```bash
+pnpm cf:build
+```
+
+```bash
+pnpm cf:preview
+```
+
+It serves the site at `http://localhost:8787`, reading its settings from `.env.local`. The site's address is fixed into the build, so to sign in to the studio there, set `NEXT_PUBLIC_SITE_URL=http://localhost:8787` in `.env.local` before `pnpm cf:build`.
+
+`pnpm build` alone makes the Next.js build. It reads no database, so it needs no settings.
+
 ## Tests
 
 `pnpm check` runs the linter, the type checker, and the unit and integration tests. The integration tests run the real migrations on a Postgres that lives in memory, so they need no database server.
 
-The browser tests run the production build against a real Postgres:
+The browser tests build both Workers and run them on the Workers runtime against a real Postgres, as CI does:
 
 ```bash
 E2E_DATABASE_URL=postgres://user:password@localhost:5432/portfolio_e2e pnpm test:e2e
 ```
 
-That command empties the database it is given, so it refuses any database whose name does not contain `e2e` or `test`.
+That command empties the database it is given, so it refuses any database whose name does not contain `e2e` or `test`. It needs Chromium for Playwright (`pnpm exec playwright install chromium`) and takes a few minutes, most of it the build.
+
+After a build, `pnpm cf:size` checks that each Worker is within Cloudflare's 10 MiB limit, and that none of the Markdown code has ended up in the site's Worker.
 
 One of the browser tests, `e2e/script-weight.spec.ts`, measures the script each public page loads and fails if a page has grown more than 2 kB since before the studio existed, or if any of the editor's code reaches a public page.
 
@@ -123,9 +144,9 @@ Each published note is also served as plain Markdown at `/notes/<address>.md`, a
 
 ## Before going live
 
-- Set `NEXT_PUBLIC_SITE_URL` to the real address. Passkeys are tied to it.
-- Set `DATABASE_URL`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN` on the host, run `pnpm db:migrate`, then enrol your passkey.
+The Cloudflare and Neon set-up, the deploy and the rollback are in `docs/runbook.md`. Apart from those:
+
 - Fill in `email`, `resume` and `lifts` in `content/site.ts`.
 - Do not run `pnpm db:seed` against the live database.
-- After enrolling, remove `STUDIO_SETUP_TOKEN` from the host.
-- On the first deploy, publish a test note, open its page, then unpublish it. Within about ten seconds its address should say "not found" and it should be gone from the home page, the notes list and the feed. This has only been tested on a local server.
+- After enrolling your passkey, delete `STUDIO_SETUP_TOKEN` from the Worker's secrets.
+- On the first deploy, publish a test note, open its page, then unpublish it. Within about ten seconds its address should say "not found" and it should be gone from the home page, the notes list and the feed. This has only been tested on the Workers runtime locally.

@@ -1,0 +1,106 @@
+# Runbook
+
+How the site runs on Cloudflare, and how to run it the same way locally. The decision behind it is ADR-008.
+
+Sections marked "not set up yet" are filled in by the go-live tasks (`tasks/todo.md`, tasks 15–20).
+
+## What runs where
+
+| Piece | What it is | Name |
+| --- | --- | --- |
+| Site Worker | The Next.js app, built by `@opennextjs/cloudflare`. Serves `jacked.dev` and `blog.jacked.dev` | `jacked` |
+| Drawing Worker | Turns a note's Markdown into an HTML tree. No address; only `jacked` can call it | `jacked-render` |
+| Static files | The build's scripts, styles and fonts, served by Cloudflare without running the Worker. Headers in `public/_headers` | — |
+| Page and data cache | The adapter's incremental cache | R2 bucket `jacked-cache` |
+| Tag times | When each cache tag was last refreshed | D1 database `jacked-tags` |
+| Background refreshes | The adapter's queue | Durable Object `DOQueueHandler` |
+| Database | Postgres on Neon, Singapore (`ap-southeast-1`) | Not set up yet |
+| Database pooling | Hyperdrive, query caching off | Not set up yet |
+
+### Bindings of the site Worker
+
+| Binding | Points to | Used for |
+| --- | --- | --- |
+| `ASSETS` | `.open-next/assets` | Static files |
+| `WORKER_SELF_REFERENCE` | `jacked` | The adapter refreshing pages in the background |
+| `RENDER` | `jacked-render` | Drawing notes (`src/server/render/draw.ts`) |
+| `NEXT_INC_CACHE_R2_BUCKET` | `jacked-cache` | Page and data cache |
+| `NEXT_TAG_CACHE_D1` | `jacked-tags` | Tag times |
+| `NEXT_CACHE_DO_QUEUE` | `DOQueueHandler` | Background refreshes |
+| `HYPERDRIVE` | The Hyperdrive configuration | Postgres (`src/db/client.ts`) |
+
+Their types are generated into `cloudflare-env.d.ts` by `pnpm cf:typegen`. CI fails if that file is out of date.
+
+### Settings and secrets of the site Worker
+
+| Name | Kind | What |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | Build-time value | The site's address, without a trailing slash |
+| `BETTER_AUTH_SECRET` | Secret | Signs session cookies |
+| `STUDIO_SETUP_TOKEN` | Secret, temporary | Enrols the first passkey; deleted after enrolling |
+
+Locally these come from the env file given to `pnpm cf:preview`, and `DATABASE_URL` in that file stands in for Hyperdrive.
+
+## Running it locally
+
+Needs Node 22, pnpm, and a Postgres 16 with a database for development and one for the browser tests. Wrangler runs the Workers runtime (workerd) itself; no Cloudflare account is needed.
+
+```bash
+cp .env.example .env.local
+```
+
+Fill in `.env.local` (the README says how), then:
+
+```bash
+pnpm db:migrate
+```
+
+```bash
+pnpm cf:build
+```
+
+```bash
+pnpm cf:preview
+```
+
+That serves both Workers at `http://localhost:8787`, with the same bindings as on Cloudflare: R2, D1 and the Durable Object are local copies kept in `.wrangler/`, and Hyperdrive points at `DATABASE_URL`. `cf:preview` creates the tag table and loads the build's cache entries before it starts.
+
+`pnpm dev` is quicker for changing pages. It runs on Node, draws notes in process, and does not use the Cloudflare bindings.
+
+### Checks
+
+```bash
+pnpm check
+```
+
+```bash
+E2E_DATABASE_URL=postgres://user:password@localhost:5432/portfolio_e2e pnpm test:e2e
+```
+
+```bash
+pnpm cf:size
+```
+
+`test:e2e` builds both Workers and runs them on the Workers runtime, as CI does. `cf:size` measures the last build against the 10 MiB limit of Workers Paid, and fails if the site's Worker contains any of the Markdown libraries, which belong in the drawing Worker only.
+
+## The database role
+
+The site connects as a role that can read and write rows and cannot change tables. Hyperdrive pools in transaction mode and drops per-session settings, so limits the app would set on its connection are set on the role instead:
+
+```sql
+alter role jacked_app set statement_timeout = '10s';
+```
+
+Not set up yet: the role, its grants and the Hyperdrive configuration (task 16).
+
+## Before the studio is used
+
+The rate limit on sign-in keys on the client address in `cf-connecting-ip`. Cloudflare's documentation does not say outright that a visitor cannot set that header on a request that reaches a Worker. On the live site, send eleven sign-in attempts from one machine, each with a different forged `cf-connecting-ip`; they must end in a 429. If they do not, stop: the limit can be walked around, and the owner decides what happens next (task 17).
+
+## Deploying
+
+Not set up yet (tasks 17 and 18). The order matters: the drawing Worker first, because the site's Worker binds to it; then the adapter's cache tables and entries (`opennextjs-cloudflare populateCache remote`); then the site's Worker.
+
+## Rolling back
+
+Not set up yet (task 18).
