@@ -54,3 +54,21 @@ describe("the request's host", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("a note's address", () => {
+  // Notes sit at the top of the blog, and the portfolio only links to them. A path written by hand would
+  // point at the portfolio, which answers it with a redirect, or nowhere (spec, "Two addresses").
+  it("is written by no file but the address module", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const src = path.resolve(import.meta.dirname, "..");
+    // A path that starts a string or follows a value: "/notes", `/notes/${slug}`, `${origin}/md/${file}`.
+    // Neither "/studio/notes/<id>" nor an import from "@/server/notes/notes" starts that way.
+    const writes = /["'`}]\/(?:notes(?:["'`]|\/\$\{)|md\/\$\{|feed\.xml["'`]|llms\.txt["'`])/;
+    const offenders = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && file !== path.join("lib", "addresses.ts"))
+      .filter((file) => writes.test(readFileSync(path.join(src, file), "utf8")));
+    expect(offenders).toEqual([]);
+  });
+});
+

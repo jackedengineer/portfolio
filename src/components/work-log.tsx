@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { addresses } from "@/lib/addresses";
+
 import type { Project } from "@content/site";
 
 /** The work table. Each build is a row that opens to show what was hard about it. */
@@ -33,7 +35,7 @@ export function WorkLog({ projects, withNotes }: { projects: Project[]; withNote
               <strong className="font-bold">What was hard:</strong> {project.hard}
             </p>
             {project.note !== undefined && withNotes.has(project.note) && (
-              <Link href={`/notes/${project.note}`} className="link">
+              <Link href={addresses.note(project.note)} className="link">
                 Read the write-up →
               </Link>
             )}

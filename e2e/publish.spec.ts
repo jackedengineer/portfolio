@@ -1,4 +1,3 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
 import { inArray } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
@@ -8,7 +7,8 @@ import { noteNumber } from "@/lib/note-format";
 import { createNote, getNote, saveDraft } from "@/server/notes/notes";
 import type { DraftFields } from "@/server/notes/types";
 
-import { OWNER_STATE } from "./data";
+import { BLOG, OWNER_STATE, SITE } from "./data";
+import { askFor, expect, leadsTo, test } from "./hosts";
 
 const url = process.env.E2E_DATABASE_URL;
 if (!url) throw new Error("E2E_DATABASE_URL is not set");
@@ -19,10 +19,10 @@ const TITLE = `Fresh from the studio ${stamp}`;
 const SLUG = `fresh-from-the-studio-${stamp}`;
 const FIRST_SUMMARY = "The summary as first published.";
 const SECOND_SUMMARY = "The summary as published the second time.";
-/** Every public page that lists notes. Each names a note by its address. */
-const LISTS = ["/", "/notes", "/feed.xml", "/sitemap.xml", "/llms.txt"];
+/** Every public page that lists notes, on both addresses. Each names a note by its address. */
+const LISTS = [`${SITE}/`, `${SITE}/llms.txt`, `${BLOG}/`, `${BLOG}/feed.xml`, `${BLOG}/sitemap.xml`, `${BLOG}/llms.txt`];
 /** The public pages that print a note's summary. */
-const WITH_SUMMARY = [`/notes/${SLUG}`, `/notes/${SLUG}.md`, "/feed.xml", "/llms.txt"];
+const WITH_SUMMARY = [`${BLOG}/${SLUG}`, `${BLOG}/${SLUG}.md`, `${BLOG}/feed.xml`, `${BLOG}/llms.txt`];
 /** Success criterion 7: a change is public within five seconds, with no deploy. */
 const SOON = { timeout: 5000 };
 
@@ -35,8 +35,8 @@ async function entryNumber(): Promise<number> {
   return no;
 }
 
-async function bodies(request: APIRequestContext, paths: string[]) {
-  return Promise.all(paths.map(async (path) => ({ path, body: await (await request.get(path)).text() })));
+async function bodies(hosts: Parameters<typeof askFor>[0], pages: string[]) {
+  return Promise.all(pages.map(async (path) => ({ path, body: await (await askFor(hosts, path)).text() })));
 }
 
 /** A draft with enough text to publish, at version 2. */
@@ -79,11 +79,11 @@ test.describe("publishing from the studio", () => {
     await pool.end();
   });
 
-  test("a published note is on every public page within five seconds, with no deploy", async ({ page, request }) => {
+  test("a published note is on every public page within five seconds, with no deploy", async ({ page, site, blog }) => {
     // Asked for while it is a draft: the framework stores that "not found", and publishing has to replace it.
-    expect((await request.get(`/notes/${SLUG}`)).status()).toBe(404);
-    expect((await request.get(`/notes/${SLUG}.md`)).status()).toBe(404);
-    for (const { path, body } of await bodies(request, LISTS)) expect(body, path).not.toContain(SLUG);
+    expect((await blog.get(`/${SLUG}`)).status()).toBe(404);
+    expect((await blog.get(`/${SLUG}.md`)).status()).toBe(404);
+    for (const { path, body } of await bodies({ site, blog }, LISTS)) expect(body, path).not.toContain(SLUG);
 
     await page.goto(`/studio/notes/${id}`);
     const publishing = page.getByRole("region", { name: "Publishing" });
@@ -101,18 +101,18 @@ test.describe("publishing from the studio", () => {
     await expect(page.getByText("State: Published")).toBeVisible();
 
     await expect(async () => {
-      expect((await request.get(`/notes/${SLUG}`)).status()).toBe(200);
-      expect((await request.get(`/notes/${SLUG}.md`)).status()).toBe(200);
-      for (const { path, body } of await bodies(request, LISTS)) expect(body, path).toContain(SLUG);
-      for (const { path, body } of await bodies(request, WITH_SUMMARY)) expect(body, path).toContain(FIRST_SUMMARY);
+      expect((await blog.get(`/${SLUG}`)).status()).toBe(200);
+      expect((await blog.get(`/${SLUG}.md`)).status()).toBe(200);
+      for (const { path, body } of await bodies({ site, blog }, LISTS)) expect(body, path).toContain(SLUG);
+      for (const { path, body } of await bodies({ site, blog }, WITH_SUMMARY)) expect(body, path).toContain(FIRST_SUMMARY);
     }).toPass(SOON);
 
     // With a number, a note can be unpublished but no longer deleted.
     await expect(page.getByRole("button", { name: "Delete this draft" })).toHaveCount(0);
-    await expect(publishing.getByRole("link", { name: /View on the site/ })).toHaveAttribute("href", `/notes/${SLUG}`);
+    await expect(publishing.getByRole("link", { name: /View on the site/ })).toHaveAttribute("href", `${BLOG}/${SLUG}`);
   });
 
-  test("editing a published note changes nothing readers see until it is published again", async ({ page, request }) => {
+  test("editing a published note changes nothing readers see until it is published again", async ({ page, site, blog }) => {
     const number = await entryNumber();
     await page.goto(`/studio/notes/${id}`);
     const publishing = page.getByRole("region", { name: "Publishing" });
@@ -122,7 +122,7 @@ test.describe("publishing from the studio", () => {
     await expect(page.getByText("State: Unpublished changes")).toBeVisible();
     await expect(publishing).toContainText("Readers see the text as it was last published, without your changes.");
 
-    for (const { path, body } of await bodies(request, WITH_SUMMARY)) {
+    for (const { path, body } of await bodies({ site, blog }, WITH_SUMMARY)) {
       expect(body, path).toContain(FIRST_SUMMARY);
       expect(body, path).not.toContain(SECOND_SUMMARY);
     }
@@ -131,7 +131,7 @@ test.describe("publishing from the studio", () => {
     await expect(page.getByText("State: Published")).toBeVisible();
 
     await expect(async () => {
-      for (const { path, body } of await bodies(request, WITH_SUMMARY)) {
+      for (const { path, body } of await bodies({ site, blog }, WITH_SUMMARY)) {
         expect(body, path).toContain(SECOND_SUMMARY);
         expect(body, path).not.toContain(FIRST_SUMMARY);
       }
@@ -140,7 +140,7 @@ test.describe("publishing from the studio", () => {
     await expect(publishing).toContainText(`Public as No. ${noteNumber(number)}.`);
   });
 
-  test("unpublishing asks first, takes the note off every public page, and keeps its number", async ({ page, request }) => {
+  test("unpublishing asks first, takes the note off every public page, and keeps its number", async ({ page, site, blog }) => {
     const number = await entryNumber();
     await page.goto(`/studio/notes/${id}`);
     const publishing = page.getByRole("region", { name: "Publishing" });
@@ -157,7 +157,7 @@ test.describe("publishing from the studio", () => {
     await page.keyboard.press("Enter");
     await expect(question).toBeHidden();
     await expect(unpublish).toBeFocused();
-    expect((await request.get(`/notes/${SLUG}`)).status()).toBe(200);
+    expect((await blog.get(`/${SLUG}`)).status()).toBe(200);
 
     await unpublish.click();
     await question.getByRole("button", { name: "Unpublish it" }).click();
@@ -169,9 +169,9 @@ test.describe("publishing from the studio", () => {
     await expect(history.getByText("Public now")).toHaveCount(0);
 
     await expect(async () => {
-      expect((await request.get(`/notes/${SLUG}`)).status()).toBe(404);
-      expect((await request.get(`/notes/${SLUG}.md`)).status()).toBe(404);
-      for (const { path, body } of await bodies(request, LISTS)) expect(body, path).not.toContain(SLUG);
+      expect((await blog.get(`/${SLUG}`)).status()).toBe(404);
+      expect((await blog.get(`/${SLUG}.md`)).status()).toBe(404);
+      for (const { path, body } of await bodies({ site, blog }, LISTS)) expect(body, path).not.toContain(SLUG);
     }).toPass(SOON);
     // It has had a number, so it still cannot be deleted.
     await expect(page.getByRole("button", { name: "Delete this draft" })).toHaveCount(0);
@@ -179,15 +179,14 @@ test.describe("publishing from the studio", () => {
     await publishing.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(publishing).toContainText(`Public as No. ${noteNumber(number)}.`);
     await expect(async () => {
-      expect((await request.get(`/notes/${SLUG}`)).status()).toBe(200);
-      for (const { path, body } of await bodies(request, LISTS)) expect(body, path).toContain(SLUG);
+      expect((await blog.get(`/${SLUG}`)).status()).toBe(200);
+      for (const { path, body } of await bodies({ site, blog }, LISTS)) expect(body, path).toContain(SLUG);
     }).toPass(SOON);
   });
 
-  test("a moved note leaves a permanent redirect at its old address, and cannot go back there", async ({ page, request }) => {
+  test("a moved note leaves a permanent redirect at its old address, and cannot go back there", async ({ page, site, blog }) => {
     const MOVED = `a-better-address-${stamp}`;
     const THIRD = `a-third-address-${stamp}`;
-    const at = (path: string) => request.get(path, { maxRedirects: 0 });
     await page.goto(`/studio/notes/${id}`);
     const publishing = page.getByRole("region", { name: "Publishing" });
     const change = publishing.getByRole("button", { name: "Change the address" });
@@ -209,26 +208,26 @@ test.describe("publishing from the studio", () => {
     // What is typed is tidied into an address.
     await field.fill(`A Better Address ${stamp}!`);
     await save.click();
-    await expect(publishing.getByText(`/notes/${MOVED}`)).toBeVisible();
+    await expect(publishing.getByText(`${BLOG}/${MOVED}`)).toBeVisible();
     await expect(change).toBeFocused();
     await expect(page.getByRole("status").filter({ hasText: "The old address sends readers to the new one." })).toBeVisible();
 
     await expect(async () => {
-      const old = await at(`/notes/${SLUG}`);
+      const old = await blog.get(`/${SLUG}`);
       expect(old.status()).toBe(308);
-      expect(old.headers().location).toBe(`/notes/${MOVED}`);
-      const oldMarkdown = await at(`/notes/${SLUG}.md`);
+      expect(leadsTo(BLOG, old.headers().location)).toBe(`${BLOG}/${MOVED}`);
+      const oldMarkdown = await blog.get(`/${SLUG}.md`);
       expect(oldMarkdown.status()).toBe(308);
-      expect(oldMarkdown.headers().location).toBe(`/notes/${MOVED}.md`);
-      expect((await at(`/notes/${MOVED}`)).status()).toBe(200);
-      for (const { path, body } of await bodies(request, LISTS)) {
+      expect(leadsTo(BLOG, oldMarkdown.headers().location)).toBe(`${BLOG}/${MOVED}.md`);
+      expect((await blog.get(`/${MOVED}`)).status()).toBe(200);
+      for (const { path, body } of await bodies({ site, blog }, LISTS)) {
         expect(body, path).toContain(MOVED);
         expect(body, path).not.toContain(SLUG);
       }
     }).toPass(SOON);
     // Followed, the old address ends at the note.
-    await page.goto(`/notes/${SLUG}`);
-    await expect(page).toHaveURL(new RegExp(`/notes/${MOVED}$`));
+    await page.goto(`${BLOG}/${SLUG}`);
+    await expect(page).toHaveURL(`${BLOG}/${MOVED}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
 
     /*
@@ -248,18 +247,18 @@ test.describe("publishing from the studio", () => {
     // Onwards is open. Both old addresses then lead straight to the newest.
     await field.fill(THIRD);
     await save.click();
-    await expect(publishing.getByText(`/notes/${THIRD}`)).toBeVisible();
+    await expect(publishing.getByText(`${BLOG}/${THIRD}`)).toBeVisible();
     await expect(async () => {
       for (const old of [SLUG, MOVED]) {
-        const answer = await at(`/notes/${old}`);
+        const answer = await blog.get(`/${old}`);
         expect(answer.status(), old).toBe(308);
-        expect(answer.headers().location, old).toBe(`/notes/${THIRD}`);
+        expect(leadsTo(BLOG, answer.headers().location), old).toBe(`${BLOG}/${THIRD}`);
       }
-      expect((await at(`/notes/${THIRD}`)).status()).toBe(200);
+      expect((await blog.get(`/${THIRD}`)).status()).toBe(200);
     }).toPass(SOON);
     // The browser that remembers "first address, go to the second" still ends at the note.
-    await page.goto(`/notes/${SLUG}`);
-    await expect(page).toHaveURL(new RegExp(`/notes/${THIRD}$`));
+    await page.goto(`${BLOG}/${SLUG}`);
+    await expect(page).toHaveURL(`${BLOG}/${THIRD}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
 
     // Unpublished, none of the addresses leads anywhere: a redirect to a note nobody may read would only tell that it exists.
@@ -268,12 +267,12 @@ test.describe("publishing from the studio", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Unpublish it" }).click();
     await expect(page.getByText("State: Draft")).toBeVisible();
     await expect(async () => {
-      for (const address of [SLUG, MOVED, THIRD]) expect((await at(`/notes/${address}`)).status(), address).toBe(404);
-      for (const { path, body } of await bodies(request, LISTS)) expect(body, path).not.toContain(stamp.toString());
+      for (const address of [SLUG, MOVED, THIRD]) expect((await blog.get(`/${address}`)).status(), address).toBe(404);
+      for (const { path, body } of await bodies({ site, blog }, LISTS)) expect(body, path).not.toContain(stamp.toString());
     }).toPass(SOON);
   });
 
-  test("publishing stores what was typed a moment before, and publishes that", async ({ page, request }) => {
+  test("publishing stores what was typed a moment before, and publishes that", async ({ page, blog }) => {
     const title = `Typed and published ${stamp}`;
     const typed = `A summary typed a moment before publishing ${stamp}.`;
     const note = await writtenDraft(title);
@@ -288,7 +287,7 @@ test.describe("publishing from the studio", () => {
     await expect(page.getByText("State: Published")).toBeVisible();
     await expect(page.getByText(/^Saved at \d/)).toBeVisible();
     await expect(async () => {
-      expect(await (await request.get(`/notes/typed-and-published-${stamp}.md`)).text()).toContain(typed);
+      expect(await (await blog.get(`/typed-and-published-${stamp}.md`)).text()).toContain(typed);
     }).toPass(SOON);
 
     await publishing.getByRole("button", { name: "Unpublish", exact: true }).click();
@@ -350,12 +349,12 @@ test.describe("publishing from the studio", () => {
     await expect(publishing.getByText("Nobody has seen the old address")).toBeVisible();
     await publishing.getByLabel("New address").fill(`chosen-${stamp}`);
     await publishing.getByRole("button", { name: "Save the address" }).click();
-    await expect(publishing.getByText(`/notes/chosen-${stamp}`)).toBeVisible();
+    await expect(publishing.getByText(`${BLOG}/chosen-${stamp}`)).toBeVisible();
     await expect(page.getByText("address follows the title")).toHaveCount(0);
 
     await page.getByLabel("Title").fill(`A different title ${stamp}`);
     await expect(page.getByText(/^Saved at \d/)).toBeVisible({ timeout: 3000 });
-    await expect(publishing.getByText(`/notes/chosen-${stamp}`)).toBeVisible();
+    await expect(publishing.getByText(`${BLOG}/chosen-${stamp}`)).toBeVisible();
     expect(await getNote(db, draft.id)).toMatchObject({ slug: `chosen-${stamp}`, title: `A different title ${stamp}` });
   });
 });

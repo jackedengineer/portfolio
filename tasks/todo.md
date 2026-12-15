@@ -233,7 +233,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - [x] Code and security reviews done, required findings fixed
 
 **Reviews:** the code review found two bugs, both fixed with a test that failed first. A live note could answer "not found" when it was published while its page was being drawn, because the drawing did its own read of the notes, and a cached read inside another skips the cache. The drawing now takes the note the page found. And the editor's preview was empty after Back. Also fixed: one read of the notes per request, a returning editor taking the note's current standing, Smart Placement, a drawing call that throws before it starts, and the preview script's exit code. The security review's medium finding (Hyperdrive's query cache) is a setting in task 16 and a live check in task 17. Deferred, with reasons in the pull request: sanitizing the drawn tree again in the site's Worker (needs a new dependency), and a list in the return-refresh code that grows by one entry per visit.
-- [ ] Pull request opened, CI green
+- [x] Pull request opened, CI green ([#7](https://github.com/jackedengineer/portfolio/pull/7))
 
 ---
 
@@ -294,12 +294,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** The home page, notes list, note page, "not found" page, header, footer, note rows and work log take every address from the address module. A note's canonical address is on the blog. A moved note redirects to its new address on the blog. The public browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [ ] No file outside the address module writes a note's path (a test checks)
-- [ ] From the portfolio, every note link opens the note on the blog in one step
-- [ ] A moved note redirects once to its new address on the blog
+- [x] No file outside the address module writes a note's path (a test checks)
+- [x] From the portfolio, every note link opens the note on the blog in one step
+- [x] A moved note redirects once to its new address on the blog
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/public.spec.ts e2e/return.spec.ts e2e/a11y.spec.ts`
+- [x] `pnpm test:e2e e2e/public.spec.ts e2e/return.spec.ts e2e/a11y.spec.ts`
 
 **Dependencies:** Task 11
 
@@ -310,13 +310,15 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Large. The change in each file is a one-line swap to the address module.
 
+**Result:** every link, canonical address and Open Graph address on a public page comes from `src/lib/addresses.ts`. The header names its origins in full, because it is on both addresses and `/` on the blog is the notes list. "Copy link" copies the note's blog address instead of the window's. A unit test scans `src/` for note paths, the feed and `llms.txt` written outside the address module; it found twelve files before the change. Browser tests check every note link on the portfolio and that clicking one lands on the blog with no redirect in between. Links to the blog are full addresses, so the framework no longer prefetches them from the portfolio; that prefetch, answered with a redirect to another host, is what kept the home page's script-weight test from ever going idle.
+
 ## Task 13: Feed, Markdown copies, `llms.txt` and the studio's links
 
 **Description:** The feed, `llms.txt` and the Markdown copies use the blog's addresses, and the studio's "view" links and publish bar point at the note's address on the blog. The studio's browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [ ] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
-- [ ] `blog.jacked.dev/<address>.md` answers the Markdown copy
+- [x] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
+- [x] `blog.jacked.dev/<address>.md` answers the Markdown copy
 - [ ] Every studio browser test passes at its new address
 
 **Verification:**
@@ -330,6 +332,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `e2e/*.spec.ts` that open the studio
 
 **Estimated scope:** Medium
+
+**Result:** the feed, `llms.txt` (on both addresses), the Markdown copies and their moved-note redirects use the blog's addresses. The studio's "View on the site" link, the address line and the "address is now" message show the note's full blog address. The browser tests that read public pages ask each address on its own host; the studio tests still open the studio on the portfolio's address, and move with sign-in in task 14, so the third box is ticked there.
 
 ## Task 14: The studio and sign-in on the blog's address
 

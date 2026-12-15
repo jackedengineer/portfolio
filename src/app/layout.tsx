@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Chivo, Chivo_Mono, Reenie_Beanie } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { addresses } from "@/lib/addresses";
 import { site } from "@content/site";
 
 import "./globals.css";
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: { default: `${site.name} · ${site.role}`, template: `%s · ${site.name}` },
   description: site.description,
-  alternates: { types: { "application/atom+xml": "/feed.xml" } },
+  alternates: { types: { "application/atom+xml": addresses.feed } },
   openGraph: { type: "website", siteName: site.name, url: site.url },
 };
 

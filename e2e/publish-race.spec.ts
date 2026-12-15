@@ -1,4 +1,3 @@
-import { expect, test } from "@playwright/test";
 import { inArray } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
@@ -7,6 +6,7 @@ import { notes } from "@/db/schema";
 import { createNote, saveDraft } from "@/server/notes/notes";
 
 import { OWNER_STATE } from "./data";
+import { expect, test } from "./hosts";
 
 const url = process.env.E2E_DATABASE_URL;
 if (!url) throw new Error("E2E_DATABASE_URL is not set");
@@ -33,7 +33,7 @@ test.afterAll(async () => {
   The note's long code sample takes a few seconds to draw. That is what makes
   the rebuild slow enough to be caught mid-way every time.
 */
-test("an unpublish that lands while the note's page is being rebuilt still takes it off the site", async ({ page, request }) => {
+test("an unpublish that lands while the note's page is being rebuilt still takes it off the site", async ({ page, blog }) => {
   const stamp = Date.now();
   const title = `Slow to draw ${stamp}`;
   const slug = `slow-to-draw-${stamp}`;
@@ -53,7 +53,7 @@ test("an unpublish that lands while the note's page is being rebuilt still takes
 
   // The question is open and one click from "yes" before the rebuild is asked for.
   await publishing.getByRole("button", { name: "Unpublish", exact: true }).click();
-  const rebuild = request.get(`/notes/${slug}`);
+  const rebuild = blog.get(`/${slug}`);
   await page.waitForTimeout(200);
   await page.getByRole("dialog").getByRole("button", { name: "Unpublish it" }).click();
   await expect(page.getByText("State: Draft")).toBeVisible({ timeout: 15_000 });
@@ -63,8 +63,8 @@ test("an unpublish that lands while the note's page is being rebuilt still takes
   await rebuild;
 
   await expect(async () => {
-    expect((await request.get(`/notes/${slug}`)).status()).toBe(404);
-    expect(await (await request.get("/notes")).text()).not.toContain(slug);
+    expect((await blog.get(`/${slug}`)).status()).toBe(404);
+    expect(await (await blog.get("/")).text()).not.toContain(slug);
   }).toPass({ timeout: 10_000 });
   // Gone within the six seconds and the time one rebuild takes, counted from the change.
   expect(Date.now() - unpublishedAt).toBeLessThan(10_000);

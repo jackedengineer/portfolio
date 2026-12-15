@@ -3,6 +3,7 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { addresses } from "@/lib/addresses";
 import { noteNumber } from "@/lib/note-format";
 import { TITLE_LIMIT } from "@/server/notes/limits";
 import type { NoteState } from "@/server/notes/types";
@@ -66,7 +67,7 @@ export function PublishBar({ state, no, slug, ready, publish, unpublish, changeA
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {isPublic && (
             // In a new tab, and said so: followed in this one it would replace the editor.
-            <a href={`/notes/${slug}`} target="_blank" rel="noopener" className="link">
+            <a href={addresses.note(slug)} target="_blank" rel="noopener" className="link">
               View on the site<span className="sr-only"> (opens in a new tab)</span>
             </a>
           )}
@@ -166,7 +167,7 @@ function AddressForm({ slug, everPublic, ready, changeAddress }: AddressProps) {
       <p className="flex flex-wrap items-center gap-x-4">
         <span>
           <span className="hint">Address: </span>
-          <span className="font-mono wrap-anywhere">/notes/{slug}</span>
+          <span className="font-mono wrap-anywhere">{addresses.note(slug)}</span>
         </span>
         {!open && (
           <button ref={opener} type="button" className="tool" aria-disabled={!ready} onClick={show}>

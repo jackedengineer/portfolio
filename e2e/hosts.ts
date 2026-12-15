@@ -1,6 +1,6 @@
 import { type APIRequestContext, type PlaywrightWorkerArgs, test as base } from "@playwright/test";
 
-import { PORT } from "./data";
+import { BLOG, PORT, SITE } from "./data";
 
 /*
   The site answers at localhost (the portfolio), blog.localhost (the blog) and www.localhost (standing in
@@ -28,3 +28,14 @@ export const test = base.extend<Hosts>({
 });
 
 export { expect } from "@playwright/test";
+
+/** Asks for a full address on the host it names, following no redirects. */
+export function askFor({ site, blog }: Pick<Hosts, "site" | "blog">, address: string) {
+  const url = new URL(address);
+  const client = url.origin === SITE ? site : url.origin === BLOG ? blog : undefined;
+  if (!client) throw new Error(`${address} is on neither the portfolio nor the blog`);
+  return client.get(`${url.pathname}${url.search}`);
+}
+
+/** Where a redirect leads, as a full address. Workers give a redirect within the same host as a path. */
+export const leadsTo = (from: string, location: string | undefined) => (location === undefined ? undefined : new URL(location, from).href);

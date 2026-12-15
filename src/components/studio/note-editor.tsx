@@ -23,6 +23,7 @@ import {
   unpublishAction,
 } from "@/app/studio/actions";
 import type { NoteId, RevisionId } from "@/db/ids";
+import { addresses } from "@/lib/addresses";
 import { noteNumber } from "@/lib/note-format";
 import { BODY_LIMIT, LABEL_LIMIT, SUMMARY_LIMIT, TITLE_LIMIT } from "@/server/notes/limits";
 import type {
@@ -322,7 +323,7 @@ export function NoteEditor({ note, drawn, projects, preview }: Props) {
     if (outcome.status !== "moved") return NOT_MOVED[outcome.status];
     store({ slug: outcome.slug, addressChosen: true });
     setDone(
-      `The address is now /notes/${outcome.slug}.${no === null ? "" : " The old address sends readers to the new one."}`,
+      `The address is now ${addresses.note(outcome.slug)}.${no === null ? "" : " The old address sends readers to the new one."}`,
     );
     return null;
   }
