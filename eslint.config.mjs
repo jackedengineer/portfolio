@@ -5,7 +5,7 @@ import nextTypeScript from "eslint-config-next/typescript";
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
-  globalIgnores(["**/.next/**", "coverage/**", "**/next-env.d.ts", ".claude/**", ".open-next/**", ".wrangler/**", "cloudflare-env.d.ts"]),
+  globalIgnores(["**/.next/**", "coverage/**", "**/next-env.d.ts", ".claude/**", "**/.open-next/**", "**/.wrangler/**", "cloudflare-env.d.ts"]),
   {
     // Only src/db may talk to a database driver. Everything else takes a Database handle.
     files: ["src/**/*.{ts,tsx}", "content/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts"],
