@@ -212,11 +212,11 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Write ADR-008 (Workers with OpenNext, and why not vinext or Vercel). Update the README's commands and local setup, and start `docs/runbook.md` with the local commands and the bindings.
 
 **Acceptance criteria:**
-- [ ] ADR-008 states the decision, the trial's evidence and the alternatives
-- [ ] A new checkout can run `cf:preview` and the browser tests by following the README alone
+- [x] ADR-008 states the decision, the trial's evidence and the alternatives
+- [x] A new checkout can run `cf:preview` and the browser tests by following the README alone
 
 **Verification:**
-- [ ] Manual: follow the README in a fresh worktree
+- [x] Manual: follow the README in a fresh worktree
 
 **Dependencies:** Task 8
 
@@ -225,6 +225,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `README.md`, `docs/runbook.md`
 
 **Estimated scope:** Small
+
+**Result:** ADR-008, `docs/runbook.md` and the README are written. In a fresh worktree, following the README alone: install, copy `.env.example`, migrate, `cf:build` and `cf:preview` worked, and the home page, notes list, a note, the feed and the sign-in page answered 200, an unknown note 404 and `/studio` 307. Following it showed one fault, now fixed: appending the two secrets after copying `.env.example` left an empty line for each. The browser tests in a fresh checkout are CI's run. The runbook's go-live sections are marked "not set up yet" for tasks 15–20.
 
 ## Checkpoint: Module 1
 

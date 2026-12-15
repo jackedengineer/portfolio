@@ -53,14 +53,10 @@ pnpm db:seed
 
 ## The studio
 
-The studio at `/studio` is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in the environment:
+The studio at `/studio` is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in `.env.local`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN`. Each is a random value; this prints one:
 
 ```bash
-echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env.local
-```
-
-```bash
-echo "STUDIO_SETUP_TOKEN=$(openssl rand -hex 32)" >> .env.local
+openssl rand -hex 32
 ```
 
 To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
