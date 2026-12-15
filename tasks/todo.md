@@ -10,7 +10,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Task 1: Prove the four unknowns on the Workers runtime
 
-**Description:** In a scratch copy, not on the branch, answer the four questions the plan rests on. (a) With Cache Components off, does a page drawn on request answer on `wrangler dev`, does an unknown address answer 404, and does `revalidateTag` from a server action reach cached data within seconds? (b) Does the adapter honour a rewrite and a redirect that match on the host, and does `wrangler dev` keep the host of a request to `log.localhost`? (c) Over a service binding to a second Worker that spins, does the caller's timer fire on time, and what does local `wrangler dev` do with `limits.cpu_ms`? (d) Does Chromium reach `log.localhost`, and does Playwright's request client accept a `Host` header sent to `127.0.0.1`? Record the answers in a "Findings" section of `tasks/plan.md`.
+**Description:** In a scratch copy, not on the branch, answer the four questions the plan rests on. (a) With Cache Components off, does a page drawn on request answer on `wrangler dev`, does an unknown address answer 404, and does `revalidateTag` from a server action reach cached data within seconds? (b) Does the adapter honour a rewrite and a redirect that match on the host, and does `wrangler dev` keep the host of a request to `blog.localhost`? (c) Over a service binding to a second Worker that spins, does the caller's timer fire on time, and what does local `wrangler dev` do with `limits.cpu_ms`? (d) Does Chromium reach `blog.localhost`, and does Playwright's request client accept a `Host` header sent to `127.0.0.1`? Record the answers in a "Findings" section of `tasks/plan.md`.
 
 **Acceptance criteria:**
 - [ ] Each of (a)–(d) has a yes or no, with the command and output that showed it
@@ -219,11 +219,11 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Task 10: Addresses in one place, and reserved addresses
 
-**Description:** Add `NEXT_PUBLIC_LOG_URL`, and one module that builds every address: the portfolio's, the blog's, a note's, a note's Markdown copy. The studio refuses a note address that is the name of a top-level route.
+**Description:** Add `NEXT_PUBLIC_BLOG_URL`, and one module that builds every address: the portfolio's, the blog's, a note's, a note's Markdown copy. The studio refuses a note address that is the name of a top-level route.
 
 **Acceptance criteria:**
 - [ ] The address module gives the right answers for the local and the production origins (unit tests)
-- [ ] The settings check refuses a missing log origin, one with a path, and one equal to the portfolio's
+- [ ] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
 - [ ] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
 
 **Verification:**
@@ -243,7 +243,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** In `next.config.ts`, map each row of the spec's two address tables to a route with host-matching redirects and rewrites, including `www` to the portfolio. Each address gets its own `robots.txt` and `sitemap.xml`. Write ADR-009.
 
 **Acceptance criteria:**
-- [ ] Every row of both tables is a browser test on `localhost`, `log.localhost` and `www.localhost`, and passes
+- [ ] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes
 - [ ] Each redirect is a single permanent redirect, and its target never depends on the request
 - [ ] No page or route reads the request's host
 
@@ -288,7 +288,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Acceptance criteria:**
 - [ ] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
-- [ ] `log.jacked.dev/<address>.md` answers the Markdown copy
+- [ ] `blog.jacked.dev/<address>.md` answers the Markdown copy
 - [ ] Every studio browser test passes at its new address
 
 **Verification:**
@@ -308,7 +308,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** The sign-in service's base address, trusted origin and passkey binding move to the blog. Its cookies stay host-only. Update ADR-004.
 
 **Acceptance criteria:**
-- [ ] Enrolment and sign-in with a passkey work at `log.localhost` (browser test with a virtual authenticator)
+- [ ] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
 - [ ] After sign-in, requests to `localhost` carry no session cookie
 - [ ] A sign-in attempt from the portfolio's origin is refused
 
@@ -374,17 +374,17 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
-## Task 17: Cloudflare resources, and the blog live at `log.jacked.dev`
+## Task 17: Cloudflare resources, and the blog live at `blog.jacked.dev`
 
-**Description:** Create the R2 bucket and the D1 database, set the Worker secrets, and make the one deploy from outside CI: the drawing Worker, then the site's Worker with `log.jacked.dev` attached as a Custom Domain in place of today's record. Add the smoke test and run it against the blog. Record every step in the runbook.
+**Description:** Create the R2 bucket and the D1 database, set the Worker secrets, and make the one deploy from outside CI: the drawing Worker, then the site's Worker with `blog.jacked.dev` attached as a Custom Domain. Add the smoke test and run it against the blog. Record every step in the runbook.
 
 **Acceptance criteria:**
-- [ ] The smoke test passes against `https://log.jacked.dev`
+- [ ] The smoke test passes against `https://blog.jacked.dev`
 - [ ] The `workers.dev` address answers nothing, the drawing Worker has no address, and its CPU limit reads back as 5 seconds
 - [ ] A request shows up in Workers Logs as the app's JSON line
 
 **Verification:**
-- [ ] `pnpm smoke https://log.jacked.dev`
+- [ ] `pnpm smoke https://blog.jacked.dev`
 - [ ] API read-back of both Workers' settings
 
 **Dependencies:** Task 16
@@ -442,7 +442,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Task 20: The owner's passkey, and launch checks
 
-**Description:** The owner sets the studio's setup token in Cloudflare, enrols a passkey at `log.jacked.dev/studio/setup`, removes the token, and deletes the Cloudflare setup token. Then check the criteria that only the live site can show, fold the outcome into `spec/SPEC-studio.md`, and replace the README's "Before going live" with the runbook.
+**Description:** The owner sets the studio's setup token in Cloudflare, enrols a passkey at `blog.jacked.dev/studio/setup`, removes the token, and deletes the Cloudflare setup token. Then check the criteria that only the live site can show, fold the outcome into `spec/SPEC-studio.md`, and replace the README's "Before going live" with the runbook.
 
 **Acceptance criteria:**
 - [ ] The owner signs in to the live studio, and the setup page refuses afterwards

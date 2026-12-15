@@ -9,7 +9,7 @@ Changes the hosting decided in `spec/SPEC-studio.md` (Tech stack: Vercel). Every
 Serve the site from Cloudflare Workers at two addresses, with the database on Neon in Singapore, deployed from GitHub on every merge to `main`:
 
 - `jacked.dev` is the portfolio: the home page, with the work and the latest notes.
-- `log.jacked.dev` is the blog: the notes, their Markdown copies, the feed and the studio.
+- `blog.jacked.dev` is the blog: the notes, their Markdown copies, the feed and the studio.
 
 The owner chose Cloudflare over Vercel on 2026-12-15, because the domain and its DNS are already there. The same day they chose the two addresses, and `jacked.dev` without `www`.
 
@@ -62,14 +62,14 @@ It also costs $5 a month for Workers Paid, which this app needs for its size and
 
 | Address | Serves |
 | --- | --- |
-| `/` | The home page: the work and the latest notes. Each note links to its address on `log.jacked.dev`. |
+| `/` | The home page: the work and the latest notes. Each note links to its address on `blog.jacked.dev`. |
 | `/robots.txt`, `/sitemap.xml` | This address's own. The sitemap lists only the home page. |
-| `/llms.txt` | The same text as on `log.jacked.dev`, with full addresses. |
-| `/notes`, `/notes/<address>`, `/notes/<address>.md`, `/studio…`, `/api/auth…`, `/feed.xml`, `/md/…` | A permanent redirect to the same thing on `log.jacked.dev` |
+| `/llms.txt` | The same text as on `blog.jacked.dev`, with full addresses. |
+| `/notes`, `/notes/<address>`, `/notes/<address>.md`, `/studio…`, `/api/auth…`, `/feed.xml`, `/md/…` | A permanent redirect to the same thing on `blog.jacked.dev` |
 
 `www.jacked.dev/<path>` redirects permanently to `jacked.dev/<path>`.
 
-**`log.jacked.dev`, the blog**
+**`blog.jacked.dev`, the blog**
 
 | Address | Serves |
 | --- | --- |
@@ -83,13 +83,13 @@ It also costs $5 a month for Workers Paid, which this app needs for its size and
 
 Rules that hold this together:
 
-- **One place builds addresses.** Every link, canonical address, feed entry, sitemap entry and redirect comes from one module. The two origins are build settings: `NEXT_PUBLIC_SITE_URL` (`https://jacked.dev`) and `NEXT_PUBLIC_LOG_URL` (`https://log.jacked.dev`).
+- **One place builds addresses.** Every link, canonical address, feed entry, sitemap entry and redirect comes from one module. The two origins are build settings: `NEXT_PUBLIC_SITE_URL` (`https://jacked.dev`) and `NEXT_PUBLIC_BLOG_URL` (`https://blog.jacked.dev`).
 - **The host picks the route; routes do not read the host.** `next.config.ts` maps each address to a route with redirects and rewrites that match on the host. Pages never look at the `Host` header, so they stay cacheable, and the same page is never stored twice. Redirect targets are fixed at build time, never taken from the request.
 - **A note cannot take an address the blog uses.** The studio refuses any address that is the name of a top-level route, such as `studio`, `api`, `notes` or `md`. A test reads the route folders, so a new route cannot quietly hide a note.
-- **The studio and its cookies live on `log.jacked.dev` only.** The sign-in service's base address and trusted origin are the blog's. Cookies carry no `Domain`, so `jacked.dev` never receives them. The passkey is bound to `log.jacked.dev`.
-- **A moved note** redirects from its old address to its new one on `log.jacked.dev`, as today.
+- **The studio and its cookies live on `blog.jacked.dev` only.** The sign-in service's base address and trusted origin are the blog's. Cookies carry no `Domain`, so `jacked.dev` never receives them. The passkey is bound to `blog.jacked.dev`.
+- **A moved note** redirects from its old address to its new one on `blog.jacked.dev`, as today.
 
-Locally the two addresses are `localhost` and `log.localhost` on the same port, and `www.localhost` stands in for `www`.
+Locally the two addresses are `localhost` and `blog.localhost` on the same port, and `www.localhost` stands in for `www`.
 
 ### Public caching without Cache Components
 
@@ -132,17 +132,16 @@ The approved version of this section had the drawing Worker enforce the 4 second
 
 ### Domain
 
-- `jacked.dev`, `log.jacked.dev` and `www.jacked.dev` become Custom Domains of the Worker on the Cloudflare zone. Cloudflare then owns their DNS records and certificates.
-- Records replaced:
-  - `log.jacked.dev`: today an A record to `153.52.255.88`, a server that has no certificate for that name. It is replaced first, when the blog goes live.
-  - `jacked.dev` and `www.jacked.dev`: today A records to Vercel (`76.76.21.21` and `216.198.79.1`), each redirecting to the other in a loop. They are replaced at cut-over, which also ends the loop.
+- `jacked.dev`, `blog.jacked.dev` and `www.jacked.dev` become Custom Domains of the Worker on the Cloudflare zone. Cloudflare then owns their DNS records and certificates.
+- `blog.jacked.dev` has no record of its own today. A wildcard record sends every unnamed subdomain of `jacked.dev` to `153.52.255.88`, a server with no certificate for them. The Custom Domain adds a record for `blog` alone, which takes precedence; the wildcard stays.
+- `jacked.dev` and `www.jacked.dev` have A records to Vercel today (`76.76.21.21` and `216.198.79.1`), and each redirects to the other in a loop. They are replaced at cut-over, which also ends the loop.
 - No other record on the zone changes. The Vercel project is left as it is; the owner can delete it.
 - "Always Use HTTPS" is on for the zone, so `http://` redirects once to `https://`.
-- The passkey is enrolled at `log.jacked.dev`.
+- The passkey is enrolled at `blog.jacked.dev`.
 
 ### Deploying
 
-- **The blog goes live before the portfolio.** The first deploy attaches only `log.jacked.dev`, where the blog and studio are checked on the real stack. `jacked.dev` and `www` move after that.
+- **The blog goes live before the portfolio.** The first deploy attaches only `blog.jacked.dev`, where the blog and studio are checked on the real stack. `jacked.dev` and `www` move after that.
 - A GitHub Actions job runs on every push to `main`, only after the existing checks and browser tests pass. It applies migrations to Neon, builds with the adapter, deploys both Workers, then runs the smoke test. A failing step stops the deploy.
 - Rolling back means `wrangler rollback` to the previous version, which takes under a minute. Migrations stay additive (tables and columns added, nothing dropped or renamed in the same deploy), so the previous version still runs against the newer schema. Data is restored with Neon's point-in-time restore.
 - Secrets live as Worker secrets in Cloudflare and as Actions secrets in GitHub, never in the repository. Two Cloudflare API tokens are used: one to set up the account, which the owner deletes after cut-over, and one for CI, limited to deploying.
@@ -164,7 +163,7 @@ No new library is added to the app: the site's Worker turns the drawing Worker's
 
 | Command | Does |
 | --- | --- |
-| `pnpm dev` | `next dev`, serving the portfolio at `localhost:3000` and the blog at `log.localhost:3000` |
+| `pnpm dev` | `next dev`, serving the portfolio at `localhost:3000` and the blog at `blog.localhost:3000` |
 | `pnpm build` | `next build` on Node, unchanged |
 | `pnpm cf:build` | Builds both Workers |
 | `pnpm cf:preview` | Runs both built Workers on the Workers runtime locally, against the local Postgres |
@@ -186,11 +185,11 @@ No new library is added to the app: the site's Worker turns the drawing Worker's
 2. A note published after a deploy is on every public page within five seconds, and its page draws on the first visit. An unknown address answers 404 at once.
 3. An unpublish caught while the note's page is being rebuilt is gone within ten seconds, as now.
 4. Text that takes too long or is nested too deep is refused as "too heavy" in the preview, the history and on publish, as today. No reader ever gets a page that fails.
-5. Signed out, `log.jacked.dev/studio` sends you to sign-in, and every action refuses.
-6. `jacked.dev` serves the portfolio and `log.jacked.dev` the blog, as the tables above set out. Every redirect in them happens in one step, with no loop, and so do `www.jacked.dev` and `http://`. Every response carries the headers listed in the studio spec's Security section.
-7. Each address's sitemap lists only its own pages, and a note's canonical address is on `log.jacked.dev`. The studio refuses a reserved address.
+5. Signed out, `blog.jacked.dev/studio` sends you to sign-in, and every action refuses.
+6. `jacked.dev` serves the portfolio and `blog.jacked.dev` the blog, as the tables above set out. Every redirect in them happens in one step, with no loop, and so do `www.jacked.dev` and `http://`. Every response carries the headers listed in the studio spec's Security section.
+7. Each address's sitemap lists only its own pages, and a note's canonical address is on `blog.jacked.dev`. The studio refuses a reserved address.
 8. The session cookie is never sent to `jacked.dev`.
-9. The owner enrols a passkey at `log.jacked.dev`, and the setup token is removed afterwards.
+9. The owner enrols a passkey at `blog.jacked.dev`, and the setup token is removed afterwards.
 10. A merge to `main` deploys with no manual step, and a failing check or migration stops it. A rollback to the previous version is tried once and takes under a minute.
 11. Each Worker stays under 10 MiB compressed, the site's Worker carries none of the Markdown libraries, and public pages still load none of the editor's code.
 12. On the live site, the studio saves within about a second of pausing, from the owner's own connection.
@@ -200,7 +199,7 @@ What must not change: the data model, the content and behaviour of every screen,
 ## Boundaries (changes only)
 
 - **Always:** count something as done only after it passes on the Workers runtime, not on `next start`. Keep migrations additive. Pipe secrets and connection strings straight from one tool to the next without printing them.
-- **Ask first:** deleting or changing anything in the Cloudflare account that this project did not create, apart from the three DNS records named above; anything that costs money beyond Workers Paid; touching the Vercel project.
+- **Ask first:** deleting or changing anything in the Cloudflare account that this project did not create, apart from the records of `jacked.dev` and `www.jacked.dev` named above; anything that costs money beyond Workers Paid; touching the Vercel project.
 - **Never:** give the site the database owner role; put a token or connection string in the repository, a log or the chat; deploy from anywhere but CI, except the first deploy that sets up the account's resources, written down in the runbook.
 
 ## Decisions to record
@@ -223,7 +222,7 @@ What must not change: the data model, the content and behaviour of every screen,
 
 1. Cloudflare or Vercel: Cloudflare (2026-12-15).
 2. `jacked.dev` without `www`: yes (2026-12-15).
-3. Two addresses: `jacked.dev` for the portfolio, `log.jacked.dev` for the blog and the studio (2026-12-15). Notes sit at the top of `log.jacked.dev` (`/<address>`), not under `/notes`.
+3. Two addresses: `jacked.dev` for the portfolio, `blog.jacked.dev` for the blog and the studio (2026-12-15, corrected from `log.jacked.dev` the same day). Notes sit at the top of `blog.jacked.dev` (`/<address>`), not under `/notes`.
 4. What the Vercel project serves: not answered. It is left untouched; only the DNS records move.
 
 ## Open questions
