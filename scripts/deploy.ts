@@ -12,7 +12,7 @@ import { readDatabaseEnv } from "@/server/env";
 import { bundledSecrets, envFiles } from "./deploy-checks";
 
 /*
-  pnpm cf:deploy [--dry-run [--allow-remote-database]]
+  pnpm cf:deploy [--build-only | --prebuilt] [--dry-run [--allow-remote-database]]
 
   Deploys the site, in the order that keeps it working at every step (docs/runbook.md, "Deploying"):
   migrations, the site's database role, the build, the drawing Worker (the site's Worker binds to it), the
@@ -24,6 +24,9 @@ import { bundledSecrets, envFiles } from "./deploy-checks";
   CLOUDFLARE_API_TOKEN. SMOKE_ADDRESSES (comma-separated) names the addresses to check afterwards; until
   jacked.dev moves to the Worker (task 19), that is the blog's alone.
 
+  CI splits it in two, so the build runs on a machine that holds no secret: --build-only builds and checks
+  the build, and needs neither secret; --prebuilt does the rest with the build it is given in .open-next.
+
   --dry-run still migrates DATABASE_URL, sets up its role and builds, then asks Wrangler to check both
   Workers without uploading anything, and skips the smoke test. It refuses a database on another machine
   unless --allow-remote-database is given.
@@ -31,11 +34,19 @@ import { bundledSecrets, envFiles } from "./deploy-checks";
 
 const { values } = parseArgs({
   options: {
+    "build-only": { type: "boolean", default: false },
+    prebuilt: { type: "boolean", default: false },
     "dry-run": { type: "boolean", default: false },
     "allow-remote-database": { type: "boolean", default: false },
   },
 });
 const dryRun = values["dry-run"];
+if (values["build-only"] && values.prebuilt) {
+  console.error("--build-only and --prebuilt are the two halves of a deploy; give one or neither.");
+  process.exit(1);
+}
+type Phase = "build" | "release";
+const phases: Phase[] = values["build-only"] ? ["build"] : values.prebuilt ? ["release"] : ["build", "release"];
 
 const origins = readOrigins(process.env);
 const smokeAddresses = (process.env.SMOKE_ADDRESSES ?? `${origins.blog},${origins.site}`)
@@ -48,14 +59,16 @@ const smokeAddresses = (process.env.SMOKE_ADDRESSES ?? `${origins.blog},${origin
   address stays in this process, and the token goes to Wrangler and the adapter's deploy alone. The build
   and the smoke test get neither, so nothing they print or bundle can hold one.
 */
-const databaseUrl = readDatabaseEnv().DATABASE_URL;
 const token = process.env.CLOUDFLARE_API_TOKEN;
 const withoutSecrets = { ...process.env };
 for (const secret of ["DATABASE_URL", "CLOUDFLARE_API_TOKEN"]) Reflect.deleteProperty(withoutSecrets, secret);
 const withToken: Record<string, string> = token === undefined ? {} : { CLOUDFLARE_API_TOKEN: token };
 
-const target = databaseTarget(databaseUrl);
-if (dryRun && !target.local && !values["allow-remote-database"]) {
+// A build alone touches no database, so it neither needs nor reads the address.
+const releasing = phases.includes("release");
+const databaseUrl = releasing ? readDatabaseEnv().DATABASE_URL : "";
+const target = releasing ? databaseTarget(databaseUrl) : { name: "", host: "", local: true };
+if (releasing && dryRun && !target.local && !values["allow-remote-database"]) {
   console.error(
     `A dry run migrates the database it is given, and "${target.name}" is on ${target.host}, not this machine. ` +
       "Add --allow-remote-database if you mean it.",
@@ -84,9 +97,10 @@ async function smoke(address: string): Promise<boolean> {
   return run("pnpm", ["-s", "smoke", address]);
 }
 
-const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
+const steps: { name: string; in: Phase[]; run: () => boolean | Promise<boolean> }[] = [
   {
     name: "check for local settings files",
+    in: ["build", "release"],
     run: () => {
       const found = envFiles(".");
       if (found.length === 0) return true;
@@ -99,6 +113,7 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   },
   {
     name: "check the Wrangler configs",
+    in: ["release"],
     run: () => {
       const missing = [...placeholders("wrangler.jsonc"), ...placeholders("workers/render/wrangler.jsonc")];
       if (missing.length === 0 || dryRun) return true;
@@ -108,6 +123,7 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   },
   {
     name: "apply the migrations",
+    in: ["release"],
     run: async () => {
       console.log(`Migrating "${target.name}" on ${target.host}.`);
       const { pool, migrate } = connect(databaseUrl);
@@ -129,6 +145,7 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   {
     // After the migrations, so new tables get their grants. It also undoes anything the role changed about itself.
     name: "set the site's database role",
+    in: ["release"],
     run: async () => {
       const { pool } = connect(databaseUrl);
       try {
@@ -148,11 +165,19 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
       }
     },
   },
-  { name: "build", run: () => run("pnpm", ["cf:build"]) },
+  { name: "build", in: ["build"], run: () => run("pnpm", ["cf:build"]) },
   {
+    // Before anything is uploaded, whichever machine built it.
     name: "check the build holds no secrets",
+    in: ["build", "release"],
     run: async () => {
-      const found = await bundledSecrets(".open-next/cloudflare/next-env.mjs");
+      let found: string[];
+      try {
+        found = await bundledSecrets(".open-next/cloudflare/next-env.mjs");
+      } catch {
+        console.error("There is no build in .open-next to check.");
+        return false;
+      }
       if (found.length === 0) return true;
       console.error(`The build put these into the Worker: ${found.join(", ")}. Nothing was uploaded.`);
       return false;
@@ -160,10 +185,12 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   },
   {
     name: "deploy the drawing Worker",
+    in: ["release"],
     run: () => run("wrangler", ["deploy", "-c", "workers/render/wrangler.jsonc", ...(dryRun ? ["--dry-run"] : [])], withToken),
   },
   {
     name: "deploy the site's Worker and its cache",
+    in: ["release"],
     // The adapter's deploy fills the remote cache, then runs Wrangler. A dry run calls Wrangler directly:
     // OPEN_NEXT_DEPLOY stops Wrangler from handing a deploy in this project back to the adapter.
     run: () =>
@@ -173,6 +200,7 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   },
   {
     name: "smoke test",
+    in: ["release"],
     run: async () => {
       if (dryRun) return true;
       for (const address of smokeAddresses) {
@@ -185,12 +213,15 @@ const steps: { name: string; run: () => boolean | Promise<boolean> }[] = [
   },
 ];
 
-for (const [index, step] of steps.entries()) {
-  console.log(`\n[${index + 1}/${steps.length}] ${step.name}${dryRun ? " (dry run)" : ""}`);
+const chosen = steps.filter((step) => step.in.some((phase) => phases.includes(phase)));
+for (const [index, step] of chosen.entries()) {
+  console.log(`\n[${index + 1}/${chosen.length}] ${step.name}${dryRun ? " (dry run)" : ""}`);
   if (!(await step.run())) {
-    const skipped = steps.slice(index + 1).map((later) => later.name);
+    const skipped = chosen.slice(index + 1).map((later) => later.name);
     console.error(`\nStopped at "${step.name}".${skipped.length ? ` Not run: ${skipped.join(", ")}.` : ""}`);
     process.exit(1);
   }
 }
-console.log(dryRun ? "\nDry run finished: nothing was uploaded." : `\nDeployed, and the smoke test passed on ${smokeAddresses.join(" and ")}.`);
+if (!releasing) console.log("\nBuilt, and the build holds no secrets.");
+else if (dryRun) console.log("\nDry run finished: nothing was uploaded.");
+else console.log(`\nDeployed, and the smoke test passed on ${smokeAddresses.join(" and ")}.`);

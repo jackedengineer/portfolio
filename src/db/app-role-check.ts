@@ -35,17 +35,46 @@ export async function checkAppRoleGrants(run: Run): Promise<CheckResult[]> {
 
   check("holds no special attributes", role.held, "none");
 
-  // Set on the role, so it holds on every connection Hyperdrive opens, whatever the client sends.
+  // Set on the role, so it holds on every connection Hyperdrive opens, whatever the client sends. A setting
+  // for one database outranks it there and is not in rolconfig, so those are read separately.
   const config = role.config ?? [];
   const exact = config.length === 1 && config[0] === "statement_timeout=10s";
-  check("its one setting is a 10-second limit on each query", exact ? [] : [config.join(", ") || "nothing set"], "statement_timeout=10s");
+  const perDatabase = await rowsOf<{ name: string; config: string[] }>(
+    run,
+    `select d.datname as name, s.setconfig as config from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+     where s.setrole = (select oid from pg_roles where rolname = ${ROLE}) order by 1`,
+  );
+  check(
+    "its one setting is a 10-second limit on each query",
+    [
+      ...(exact ? [] : [config.join(", ") || "nothing set"]),
+      ...perDatabase.map((setting) => `in ${setting.name}: ${setting.config.join(", ")}`),
+    ],
+    "statement_timeout=10s",
+  );
 
+  // Membership through any chain of roles, which is what SET ROLE and inherited rights go by.
   const memberships = await rowsOf<{ name: string }>(
     run,
-    `select r.rolname as name from pg_auth_members m join pg_roles r on r.oid = m.roleid
-     where m.member = (select oid from pg_roles where rolname = ${ROLE})`,
+    `select rolname as name from pg_roles
+     where rolname <> ${ROLE} and pg_has_role((select oid from pg_roles where rolname = ${ROLE}), oid, 'MEMBER')
+     order by 1`,
   );
   check("belongs to no other role", memberships.map((membership) => membership.name), "none");
+
+  // Taking a right back leaves what the role made with it, and an owner has every right on what it owns.
+  const owned = await rowsOf<{ what: string }>(
+    run,
+    `with me as (select oid from pg_roles where rolname = ${ROLE})
+     select what from (
+       select 'database ' || datname as what from pg_database where datdba = (select oid from me)
+       union all select 'schema ' || nspname from pg_namespace where nspowner = (select oid from me)
+       union all select 'relation ' || relname from pg_class where relowner = (select oid from me)
+       union all select 'function ' || proname from pg_proc where proowner = (select oid from me)
+       union all select 'type ' || typname from pg_type where typowner = (select oid from me)
+     ) owned order by 1`,
+  );
+  check("owns nothing", owned.map((object) => object.what), "nothing");
 
   const tables = await rowsOf<{ name: string; missing: string[]; extra: string[] }>(
     run,

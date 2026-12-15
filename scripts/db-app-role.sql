@@ -1,9 +1,11 @@
 -- The site's database role: it reads and writes rows, and nothing else (spec/SPEC-cloudflare-hosting.md, "Database").
 -- Run it as the owner role, the one that applies the migrations: "alter default privileges" below covers the
 -- tables that role creates later. Each run first takes back everything the role was given, by hand or by an
--- older version of this file, then grants exactly what follows, so a second run changes nothing. The deploy
--- runs it every time, which also undoes anything the role changed about itself. It sets no password;
--- scripts/db-app-role.ts does that, sending Postgres a SCRAM verifier, never the password itself.
+-- older version of this file, then grants exactly what follows, so a second run changes nothing. It runs in one
+-- transaction, and anything it cannot take back is an error, so a run either finishes or keeps nothing. The
+-- deploy runs it every time, which also puts back any setting the role changed on itself. It does not touch the
+-- password, which the role may also change; scripts/db-app-role.ts --new-password sets one, sending Postgres a
+-- SCRAM verifier, never the password itself.
 
 do $$
 begin
@@ -34,8 +36,9 @@ end
 $$;
 
 -- It belongs to no other role. NOINHERIT alone would not do: since Postgres 16 it only sets the default for
--- memberships granted later, and a member can still SET ROLE. A membership this role cannot take back is an
--- error, and the run stops.
+-- memberships granted later, and a member can still SET ROLE. Postgres refuses to take back a membership the
+-- owner may not manage, and only warns about one recorded under another grantor, so a membership still there
+-- afterwards is made an error here: the run stops and keeps nothing (docs/runbook.md, "The database role").
 do $$
 declare
   membership record;
@@ -45,11 +48,27 @@ begin
   loop
     execute format('revoke %I from jacked_app', membership.rolname);
   end loop;
+  if exists (select from pg_auth_members where member = 'jacked_app'::regrole) then
+    raise exception 'jacked_app still belongs to another role, and this role may not take it back';
+  end if;
 end
 $$;
 
--- Its only setting. A role may change its own settings, so the deploy puts them back each time.
--- Hyperdrive pools in transaction mode and drops per-session settings, so the limit is the role's (ADR-001).
+-- Its only setting. A role may change its own settings, for every database or for one, so the deploy puts them
+-- back each time. Hyperdrive pools in transaction mode and drops per-session settings, so the limit is the
+-- role's (ADR-001).
+do $$
+declare
+  setting record;
+begin
+  for setting in
+    select d.datname from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase
+    where s.setrole = 'jacked_app'::regrole
+  loop
+    execute format('alter role jacked_app in database %I reset all', setting.datname);
+  end loop;
+end
+$$;
 alter role jacked_app reset all;
 alter role jacked_app set statement_timeout = '10s';
 

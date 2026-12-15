@@ -36,6 +36,7 @@ const TOO_MUCH = `
   alter default privileges in schema public grant truncate, trigger, references on tables to ${APP_ROLE};
   grant pg_read_all_data to ${APP_ROLE};
   alter role ${APP_ROLE} set work_mem = '1GB';
+  do $$ begin execute format('alter role ${APP_ROLE} in database %I set statement_timeout = 0', current_database()); end $$;
   alter role ${APP_ROLE} createdb inherit;
 `;
 
@@ -57,6 +58,7 @@ describe("checkAppRoleGrants", () => {
       "holds no special attributes",
       "its one setting is a 10-second limit on each query",
       "belongs to no other role",
+      "owns nothing",
       "has rows, and only rows, on every table",
       "may not set a sequence",
       "may connect and use the public schema, and create nothing",
@@ -82,6 +84,9 @@ describe("checkAppRoleGrants", () => {
       "gets rows, and only rows, on tables made later",
     ]);
     expect(detail(results, "holds no special attributes")).toBe("create database; inherit");
+    expect(detail(results, "its one setting is a 10-second limit on each query")).toBe(
+      "statement_timeout=10s, work_mem=1GB; in postgres: statement_timeout=0",
+    );
     expect(detail(results, "belongs to no other role")).toBe("pg_read_all_data");
     expect(detail(results, "has rows, and only rows, on every table")).toContain("note gives truncate, references, trigger, grant option");
     expect(detail(results, "gets rows, and only rows, on tables made later")).toContain("also r:TRUNCATE");
@@ -94,6 +99,20 @@ describe("checkAppRoleGrants", () => {
     // And a table made afterwards gives rows only.
     await client.exec("create table later (id int primary key)");
     expect(failed(await checkAppRoleGrants(run))).toEqual([]);
+  });
+
+  it("counts a membership through another role", async () => {
+    await client.exec(`create role middle; grant pg_read_all_data to middle; grant middle to ${APP_ROLE}`);
+    expect(detail(await checkAppRoleGrants(run), "belongs to no other role")).toBe("middle; pg_read_all_data");
+  });
+
+  it("fails a role that owns something, which a second run cannot take back", async () => {
+    await client.exec(`create schema extra authorization ${APP_ROLE}; create table extra.kept (id int); alter table extra.kept owner to ${APP_ROLE}`);
+    await client.exec(appRoleSql());
+    const results = await checkAppRoleGrants(run);
+    expect(failed(results)).toEqual(["owns nothing"]);
+    expect(detail(results, "owns nothing")).toContain("schema extra");
+    expect(detail(results, "owns nothing")).toContain("relation kept");
   });
 
   it("fails while every role may still make temporary tables or run new functions", async () => {
@@ -190,6 +209,23 @@ describe("applyAppRole", () => {
     await expect(applyAppRole(runMany(client))).rejects.toThrow("Run this as the role that owns the tables (postgres), not someone_else");
   });
 
+  it("stops when a membership given by someone else is still there, which Postgres only warns about", async () => {
+    // Both admins may manage pg_read_all_data, but REVOKE takes back only the grants recorded under the owner.
+    await client.exec(`
+      create role other_admin;
+      create role weak_owner createrole;
+      grant pg_read_all_data to other_admin, weak_owner with admin option;
+      grant pg_read_all_data to ${APP_ROLE} granted by other_admin;
+      grant ${APP_ROLE} to weak_owner with admin option;
+      alter table note owner to weak_owner;
+      alter role ${APP_ROLE} inherit;
+      set role weak_owner;
+    `);
+    await expect(applyAppRole(runMany(client))).rejects.toThrow("still belongs to another role");
+    await client.exec("reset role");
+    expect((await client.query(`select rolinherit from pg_roles where rolname = '${APP_ROLE}'`)).rows).toEqual([{ rolinherit: true }]);
+  });
+
   it("keeps nothing of a run that fails part way, and leaves no transaction open", async () => {
     // An owner that may manage the role but not take back a membership someone else gave it: the SQL switches
     // inherit off, then stops at that membership.
@@ -202,8 +238,8 @@ describe("applyAppRole", () => {
       set role weak_owner;
     `);
     await expect(applyAppRole(runMany(client))).rejects.toThrow();
-    // A transaction left open would make this fail, or make the two times differ.
-    expect((await client.query<{ alone: boolean }>("select now() = statement_timestamp() as alone")).rows).toEqual([{ alone: true }]);
+    // Postgres refuses a savepoint outside a transaction, and a transaction left open would answer otherwise.
+    await expect(client.query("savepoint probe")).rejects.toThrow("SAVEPOINT can only be used in transaction blocks");
     await client.exec("reset role");
     expect((await client.query(`select rolinherit from pg_roles where rolname = '${APP_ROLE}'`)).rows).toEqual([{ rolinherit: true }]);
   });

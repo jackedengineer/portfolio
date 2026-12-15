@@ -92,9 +92,51 @@ jobs:
       - name: Worker sizes, and no Markdown code in the site's Worker
         run: pnpm cf:size
 
-  # Deploys main, once every check above has passed (docs/runbook.md, "Deploying").
-  deploy:
+  # Builds what main deploys, in a job that holds no secret. The build runs build-time code from many
+  # dependencies, and on a machine with no secret on it none of that code can read one.
+  build:
     needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      NEXT_PUBLIC_SITE_URL: https://jacked.dev
+      NEXT_PUBLIC_BLOG_URL: https://blog.jacked.dev
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the site's Worker, and check it holds no secret
+        run: pnpm cf:deploy --build-only
+
+      # A tar file keeps the build's symlinks, which an artifact would turn into copies.
+      - name: Pack the build
+        run: tar -cf workers.tar .open-next
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: workers
+          path: workers.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # Deploys main, once every check above has passed and the build is made (docs/runbook.md, "Deploying").
+  deploy:
+    needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -131,10 +173,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Migrations, the database role, the build, the drawing Worker, the site's Worker, then the smoke test.
-      # A failing step stops it, and nothing after it runs (scripts/deploy.ts).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: workers
+
+      - name: Unpack the build
+        run: tar -xf workers.tar && rm workers.tar
+
+      # Migrations, the database role, the drawing Worker, the site's Worker, then the smoke test. A failing
+      # step stops it, and nothing after it runs (scripts/deploy.ts).
       - name: Deploy
-        run: pnpm cf:deploy
+        run: pnpm cf:deploy --prebuilt
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_OWNER_URL }}

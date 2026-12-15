@@ -97,15 +97,28 @@ Not set up yet (task 16).
 
 The site connects as `jacked_app`, a role that can read and write rows and cannot change tables. Neon's own roles get broad rights, so this one is made with SQL: `scripts/db-app-role.sql`. Hyperdrive pools in transaction mode and drops per-session settings, so the 10-second statement limit is set on the role, not the connection.
 
-Every deploy sets the role up after its migrations, so new tables get their grants and anything the role changed about itself is put back. To do it by hand, run it as the owner role, the one that applies the migrations:
+Every deploy sets the role up after its migrations, so new tables get their grants and any setting the role changed on itself, for every database or for one, is put back. To do it by hand, run it as the owner role, the one that applies the migrations:
 
 ```bash
 DATABASE_URL="<owner connection string>" pnpm db:app-role
 ```
 
-It creates the role if it is missing and sets its attributes, membership, settings and grants exactly, taking back anything given beyond them, all in one transaction. It then reads from the catalog what the role holds and prints a pass or fail line for each check; anything but a full pass exits with an error. It is safe to run again and changes no password.
+It creates the role if it is missing and sets its attributes, memberships, settings and grants exactly, taking back anything given beyond them, all in one transaction. It then reads from the catalog what the role holds and prints a pass or fail line for each check; anything but a full pass exits with an error. It is safe to run again and changes no password.
 
-If it stops with "permission denied", the role was given something only a superuser can take back, such as a membership granted by Neon's own admin role. Nothing the run did is kept. Take the extra right back in Neon's SQL editor, then run it again.
+### When it stops
+
+- **It stops with "permission denied", or "still belongs to another role".** The role was given something the owner may not take back, such as a membership another admin granted. Nothing the run did is kept. Neon's SQL editor is no help here, since its roles are not superusers either.
+- **The check fails "owns nothing".** The role made a schema or table while it had a right it no longer has. Taking the right back leaves what it made, so the run cannot fix this.
+
+The way out of both is to drop the role and make it again. The site is down from the drop until Hyperdrive has the new password, so do it only when the deploy is blocked anyway. Run these as the owner, in Neon's SQL editor:
+
+```sql
+grant jacked_app to neondb_owner with inherit true, set false;
+drop owned by jacked_app;
+drop role jacked_app;
+```
+
+Use the owner role's own name if it is not `neondb_owner`. `drop owned` removes everything the role owns and every right it holds; the first line gives the owner the standing to do that. Then run `pnpm db:app-role --new-password` and give Hyperdrive the new password (task 16).
 
 To change the role's password:
 
@@ -117,9 +130,11 @@ This does the same, then gives the role a new password, connects as it, and trie
 
 **`--new-password` breaks a live site** until the Hyperdrive step exists (task 16): the old password stops working and nothing else can be given the new one. Before launch nothing uses the role, so it is safe.
 
+The role may change its own password, and a deploy does not put the password back: only `--new-password` sets it. So if you suspect someone has run SQL as the site, for example through a bug, change the password, give it to Hyperdrive, and look at what the role holds with `pnpm db:app-role`.
+
 Not set up on Neon yet (task 16).
 
-For the owner's connection string, use `sslmode=verify-full`, so the connection checks Neon's certificate as well as encrypting. Neon's IP Allow can also limit the owner role to GitHub's runners and your own address; that is the owner's call, since GitHub's runner addresses change.
+For the owner's connection string, use `sslmode=verify-full`, so the connection checks Neon's certificate as well as encrypting. Neon's IP Allow is not used: it applies to the whole project, so it would also shut out Hyperdrive, whose addresses are Cloudflare's.
 
 ## Before the studio is used
 
@@ -158,31 +173,39 @@ The browser tests run it against the local build (`e2e/smoke.spec.ts`), so a smo
 
 ## Deploying
 
-Every push to `main` deploys, once the checks and browser tests in the same run have passed (`.github/workflows/ci.yml`, job `deploy`). One deploy runs at a time, and a deploy that has started is never cancelled; a newer push waits for it. The job runs `pnpm cf:deploy`, which:
+Every push to `main` deploys, once the checks and browser tests in the same run have passed (`.github/workflows/ci.yml`). It takes two jobs, so that the build runs on a machine that holds no secret: the build runs build-time code from many dependencies, and none of it can read a secret that is not there.
 
-1. Refuses if any `.env` file other than `.env.example` is in the project. The adapter builds every one into the Worker, and a developer's `.env.local` holds the owner's database address and the sign-in secrets.
-2. Refuses if a Wrangler config still has a placeholder ID or no `account_id`.
-3. Applies the migrations as the owner role. If one fails, nothing is deployed. Migrations only add (`src/db/migrations.test.ts` fails on any that drops, renames, narrows or removes), so the Workers already live keep working against the newer schema.
-4. Sets up the site's database role ("The database role" above) and fails unless every check passes.
-5. Builds. The build gets neither secret.
-6. Checks the build put no setting into the Worker other than `NEXT_PUBLIC_*` ones.
-7. Deploys the drawing Worker, because the site's Worker binds to it.
-8. Deploys the site's Worker through the adapter, which first fills the remote cache: the tag table in D1 and the prebuilt pages in R2.
-9. Runs the smoke test on each address in `SMOKE_ADDRESSES`, and once more after 15 seconds if it fails. Until `jacked.dev` moves to the Worker (task 19), that is the blog alone.
+- **`build`** runs `pnpm cf:deploy --build-only`, with neither secret, and hands the build to the next job as a tar file.
+- **`deploy`** unpacks it and runs `pnpm cf:deploy --prebuilt`, with both secrets. One deploy runs at a time, and a deploy that has started is never cancelled; a newer push waits for it. It is limited to 30 minutes.
 
-The database address stays inside the deploy script, and the Cloudflare token goes only to Wrangler and the adapter. Neither is passed to the build or the smoke test.
+Between them, the two jobs run these steps of `pnpm cf:deploy`:
 
-**A failed smoke test leaves the new version live.** The job fails and says so; roll back by hand ("Rolling back" below). The job is limited to 30 minutes.
+1. Refuse if any `.env` file other than `.env.example` is in the project. The adapter builds every one into the Worker, and a developer's `.env.local` holds the owner's database address and the sign-in secrets. *(both jobs)*
+2. Build. *(build)*
+3. Check the build put no setting into the Worker other than `NEXT_PUBLIC_*` ones. *(both jobs, before anything is uploaded)*
+4. Refuse if a Wrangler config still has a placeholder ID or no `account_id`.
+5. Apply the migrations as the owner role. If one fails, nothing is deployed. Migrations only add, so the Workers already live keep working against the newer schema: `src/db/migrations.test.ts` fails on a migration that drops, renames, changes a column's type, makes a column required, adds a required column with no default, adds a rule or a unique index to a table that already has rows, or changes or removes rows.
+6. Set up the site's database role ("The database role" above), and fail unless every check passes.
+7. Deploy the drawing Worker, because the site's Worker binds to it. Wrangler bundles it here, from the repository's source.
+8. Deploy the site's Worker through the adapter, which first fills the remote cache: the tag table in D1 and the prebuilt pages in R2.
+9. Run the smoke test on each address in `SMOKE_ADDRESSES`, and once more after 15 seconds if it fails. Until `jacked.dev` moves to the Worker (task 19), that is the blog alone.
 
-`pnpm cf:deploy --dry-run` does steps 1 to 6, has Wrangler check both Workers without uploading them, and skips the smoke test. It still migrates and sets up the role on whatever `DATABASE_URL` points at, so it refuses a database on another machine unless `--allow-remote-database` is given. Run it from a clean clone, or with `.env.local` moved out of the project.
+In the deploy job, the database address stays inside the deploy script, and the Cloudflare token goes only to Wrangler and the adapter. Neither is passed to the smoke test.
+
+**A failed smoke test leaves the new version live.** The job fails and says so; roll back by hand ("Rolling back" below).
+
+**Deploy only through `pnpm cf:deploy`.** Running `pnpm cf:build` and then the adapter's or Wrangler's deploy by hand skips the checks above, including the one that keeps secrets out of the Worker.
+
+`pnpm cf:deploy` with neither flag does every step on one machine; it is for the first deploy. `--dry-run` does everything up to the uploads, has Wrangler check both Workers without uploading them, and skips the smoke test. It still migrates and sets up the role on whatever `DATABASE_URL` points at, so it refuses a database on another machine unless `--allow-remote-database` is given. Run it from a clean clone, or with `.env.local` moved out of the project.
 
 ### GitHub settings
 
-The owner sets these once, in the repository's settings:
+The owner sets these once, in the repository's settings, **before the pull request that adds the deploy job is merged**. The first push to `main` after that runs the deploy job, and if `production` does not exist yet, GitHub creates it with no rules.
 
-1. **Environments → New environment → `production`.** Under "Deployment branches and tags", choose "Selected branches and tags" and add `main`. The deploy job runs in this environment.
-2. In that environment, add the two **environment secrets** below. Environment secrets reach only jobs running in it, so a branch or pull request that edits the workflow cannot read them. Do not also add them as repository secrets.
-3. **Branches → Add branch ruleset** for `main`: require a pull request and the `check` job to pass, and block force pushes. Without it, anyone who can push to `main` can change what the deploy runs.
+1. **Environments → New environment → `production`.** If it already exists, open it instead. Under "Deployment branches and tags", choose "Selected branches and tags" and add `main`. The deploy job runs in this environment.
+2. In that environment, add the two **environment secrets** below. Environment secrets reach only jobs running in it, so a branch or pull request that edits the workflow cannot read them.
+3. **Secrets and variables → Actions → Repository secrets:** if `CLOUDFLARE_API_TOKEN` or `DATABASE_OWNER_URL` is there, delete it. A repository secret reaches a workflow run on any branch.
+4. **Rules → Rulesets → New branch ruleset** for `main`: require a pull request and the `check` job to pass, and block force pushes. Without it, anyone who can push to `main` can change what the deploy runs.
 
 | Secret | What it is |
 | --- | --- |
