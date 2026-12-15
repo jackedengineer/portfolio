@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { connect } from "@/db/connect";
-import { createNote, getNote } from "@/server/notes/notes";
+import { createNote, getNote, saveDraft } from "@/server/notes/notes";
 
 import { OWNER_STATE } from "./data";
 
@@ -53,6 +53,39 @@ test.describe("coming back to a note", () => {
 
     await expect(problems(page)).toHaveCount(0);
     expect((await getNote(db, note.id))?.body).toBe("First sentence. Second sentence. Third sentence.");
+  });
+
+  test("by the Back button: the preview shows the text as it was left, not as the page was first drawn", async ({ page }) => {
+    await writeAndLeave(page, "Previewed after Back");
+
+    await page.goBack();
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("First sentence. Second sentence.");
+    await expect(page.getByRole("region", { name: "Preview" }).locator(".note-body")).toHaveText("First sentence. Second sentence.");
+  });
+
+  test("by its link in the list after another tab published it: it shows the note as public", async ({ page, context }) => {
+    // Publishing changes where the note stands but not its version, so the version alone cannot tell this tab.
+    const title = "Published from another tab";
+    const created = await createNote(db, { title });
+    const fields = { title, summary: "Ready to publish.", topic: null, project: null, body: "Some text." };
+    expect((await saveDraft(db, { id: created.id, baseVersion: created.version, fields })).ok).toBe(true);
+    const note = created;
+    await page.goto(`/studio/notes/${note.id}`);
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Some text.");
+    await page.getByRole("link", { name: "All notes" }).click();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto(`/studio/notes/${note.id}`);
+    const publishing = other.getByRole("region", { name: "Publishing" });
+    await publishing.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(publishing.getByRole("button", { name: "Unpublish" })).toBeVisible();
+    await other.close();
+
+    await page.getByRole("link", { name: /Published from another tab/ }).click();
+    const here = page.getByRole("region", { name: "Publishing" });
+    await expect(here.getByRole("button", { name: "Unpublish" })).toBeVisible();
+    await expect(here.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0);
   });
 
   test("by its link in the list: the text is as it was left, and what is typed next is saved", async ({ page }) => {

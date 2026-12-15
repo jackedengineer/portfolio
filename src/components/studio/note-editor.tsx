@@ -143,13 +143,15 @@ function forgetRestored(id: NoteId): boolean {
 
 type Props = {
   note: EditableNote;
+  /** This drawing of the page's own mark, so the desk can tell a fresh page from one Back brought (desk.ts). */
+  drawn: string;
   /** The names a note can be filed under. */
   projects: string[];
   /** The note's text, rendered on the server for the preview's first showing, or why it could not be. */
   preview: StudioRender;
 };
 
-export function NoteEditor({ note, projects, preview }: Props) {
+export function NoteEditor({ note, drawn, projects, preview }: Props) {
   const id = useId();
   const router = useRouter();
   const hydrated = useHydrated();
@@ -161,7 +163,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const [side, setSide] = useState<"preview" | "history">("preview");
   /** Good news that is worth a line on the page: a restore that worked. */
   const [done, setDone] = useState("");
-  const desk = useNoteDesk(note);
+  const desk = useNoteDesk(note, drawn);
   const { fields, deleted, state, trouble, said, say, stored, store, saveNow, unsaved, version, stop } = desk;
   /** The entry number. A note gets one the first time it is published, and from then on it cannot be deleted. */
   const { no, addressChosen } = stored;
@@ -585,7 +587,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
         <div className={`preview-pane min-w-0 ${half === "side" ? "" : "max-lg:hidden"}`}>
           {/* The preview stays mounted while the history is open, so it has not fallen behind when it comes back. */}
           <div hidden={side !== "preview"}>
-            <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
+            <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} initialBody={note.body} />
           </div>
           {side === "history" && <History ref={historyPanel} noteId={note.id} changes={publishings} restore={restore} />}
         </div>

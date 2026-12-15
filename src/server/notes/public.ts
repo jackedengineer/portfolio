@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 
 import { getDb } from "@/db/client";
 
@@ -45,9 +46,14 @@ const cachedNotes = unstable_cache(async () => (await listPublished(getDb())).ma
 
 const cachedRedirects = unstable_cache(async () => listRedirects(getDb()), ["public.redirects"], CACHED);
 
-export async function publishedNotes(): Promise<PublishedNote[]> {
-  return (await cachedNotes()).map(revive);
-}
+/*
+  A note page asks for the list several times while it is drawn (its metadata, the page, the note before
+  it). Each read is a trip to the cache, which on Cloudflare is R2, so one request reads it once.
+  https://react.dev/reference/react/cache
+*/
+export const publishedNotes = cache(async (): Promise<PublishedNote[]> => (await cachedNotes()).map(revive));
+
+const redirectsNow = cache(() => cachedRedirects());
 
 /**
  * The published note at an address. It looks in the one cached list, so an
@@ -62,31 +68,34 @@ export async function publishedNote(slug: string): Promise<PublishedNote | undef
  * used to live there. It looks in one cached list, as publishedNote() does.
  */
 export async function movedTo(slug: string): Promise<string | undefined> {
-  return (await cachedRedirects()).find((redirect) => redirect.from === slug)?.to;
+  return (await redirectsNow()).find((redirect) => redirect.from === slug)?.to;
 }
 
 /**
- * A published note's drawing, cached with the rest. The arguments are part of the cache's key: the address,
- * and when the text readers see was published, so a new version is drawn anew. A drawing that fails throws,
- * and the cache keeps nothing: the next visit tries again.
+ * A published note's drawing. It is kept under the note's address and the time the text readers see was
+ * published, so a new version is a new entry and an entry never goes out of date: it needs no tag and no
+ * timed refresh, and a new build starts a new cache.
+ *
+ * The text comes from the note the caller found in the list, never from another read. A cached read made
+ * inside this one would skip the cache and could see a newer note than the list did.
+ *
+ * A drawing that fails throws, and the cache keeps nothing: the next visit tries again.
  */
-const cachedDrawing = unstable_cache(
-  async (slug: string, published: string): Promise<Drawing | null> => {
-    const note = await publishedNote(slug);
-    if (!note || note.updatedAt.toISOString() !== published) return null;
-    const outcome = await draw(note.body);
-    if (outcome.status !== "drawn") throw new Error(`The published note could not be drawn: ${outcome.status}.`);
-    return outcome.drawing;
-  },
-  ["public.drawing"],
-  CACHED,
-);
+function cachedDrawing(note: PublishedNote): Promise<Drawing> {
+  return unstable_cache(
+    async () => {
+      const outcome = await draw(note.body);
+      if (outcome.status !== "drawn") throw new Error(`The published note could not be drawn: ${outcome.status}.`);
+      return outcome.drawing;
+    },
+    ["public.drawing", note.slug, note.updatedAt.toISOString()],
+    { revalidate: false },
+  )();
+}
 
 /** A published note with its Markdown drawn as the page's elements. */
 export async function renderedNote(slug: string) {
   const note = await publishedNote(slug);
   if (!note) return undefined;
-  const drawing = await cachedDrawing(slug, note.updatedAt.toISOString());
-  if (!drawing) return undefined;
-  return { note, ...pageOf(drawing) };
+  return { note, ...pageOf(await cachedDrawing(note)) };
 }

@@ -62,8 +62,8 @@ const desks = createDesks({ makeAutosave });
  * A note's desk, as React state. The page that shows it has to be keyed on the
  * note, so that a different note gets a different desk.
  */
-export function useNoteDesk(note: EditableNote): Desk & DeskView {
-  const [desk] = useState(() => (typeof window === "undefined" ? lonelyDesk(note, makeAutosave) : desks.take(note)));
+export function useNoteDesk(note: EditableNote, drawn: string): Desk & DeskView {
+  const [desk] = useState(() => (typeof window === "undefined" ? lonelyDesk(note, makeAutosave) : desks.take(note, drawn)));
   const view = useSyncExternalStore(desk.subscribe, desk.view, desk.view);
 
   useEffect(() => {

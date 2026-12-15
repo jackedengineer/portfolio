@@ -35,6 +35,7 @@ export default async function EditNotePage({ params }: { params: Promise<{ id: s
       <NoteEditor
         key={note.id}
         note={note}
+        drawn={crypto.randomUUID()}
         projects={projects.map((project) => project.name)}
         // A text the renderer gives up on must not keep the editor from opening: it is here that the text gets fixed.
         preview={await renderForStudio(note.body)}

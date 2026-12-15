@@ -63,13 +63,15 @@ export type MakeAutosave = (options: {
 /** A desk as the store holds it: it also knows whether a page is showing it. */
 type Held = Desk & { onScreen: () => boolean };
 
+const standingOf = ({ slug, state, no, addressChosen }: EditableNote): Standing => ({ slug, state, no, addressChosen });
+
 function createDesk(note: EditableNote, makeAutosave: MakeAutosave): Held {
   let view: DeskView = {
     fields: { title: note.title, summary: note.summary, topic: note.topic, project: note.project, body: note.body },
     state: { phase: "saved", at: null },
     trouble: null,
     said: "",
-    stored: { slug: note.slug, state: note.state, no: note.no, addressChosen: note.addressChosen },
+    stored: standingOf(note),
     deleted: false,
   };
   const listeners = new Set<() => void>();
@@ -141,9 +143,17 @@ function createDesk(note: EditableNote, makeAutosave: MakeAutosave): Held {
  * The desks of the notes opened in this tab, newest last. A note's desk is
  * the newest this tab knows of it, so it is kept over the page's copy unless
  * the page brings a newer version and nothing here is waiting to be stored.
+ *
+ * Publishing, unpublishing and moving change where a note stands without
+ * changing its version, so a page of the same version can still know more:
+ * one drawn after another tab published the note. Each drawing of the page
+ * carries its own mark, `drawn`. A mark this tab has not seen is a page drawn
+ * just now, and the desk takes where the note stands from it. A mark it has
+ * seen is a copy Back brought, which may be older than the desk.
  */
 export function createDesks({ makeAutosave, keep = 10 }: { makeAutosave: MakeAutosave; keep?: number }) {
   const desks = new Map<NoteId, Held>();
+  const seen = new Set<string>();
 
   function dropOldest() {
     for (const [id, desk] of desks) {
@@ -155,11 +165,14 @@ export function createDesks({ makeAutosave, keep = 10 }: { makeAutosave: MakeAut
   }
 
   return {
-    take(note: EditableNote): Desk {
+    take(note: EditableNote, drawn?: string): Desk {
+      const fresh = drawn !== undefined && !seen.has(drawn);
+      if (drawn !== undefined) seen.add(drawn);
       const kept = desks.get(note.id);
       if (kept) {
         desks.delete(note.id);
         if (kept.view().deleted || kept.unsaved() || kept.version() >= note.version) {
+          if (fresh && !kept.view().deleted && !kept.unsaved() && kept.version() === note.version) kept.store(standingOf(note));
           desks.set(note.id, kept);
           return kept;
         }

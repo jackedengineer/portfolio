@@ -98,6 +98,41 @@ describe("the desk", () => {
     expect(made[0]?.stopped()).toBe(true);
   });
 
+  it("takes where the note stands from a freshly drawn page, as after a publish in another tab", () => {
+    const { make } = fakeAutosaves();
+    const desks = createDesks({ makeAutosave: make });
+
+    desks.take(aNote(), "first drawing");
+    // Another tab published it: the same text and version, now public with an entry number.
+    const again = desks.take(aNote({ state: "published", no: 7, slug: "a-note" }), "second drawing");
+
+    expect(again.view().stored).toMatchObject({ state: "published", no: 7 });
+  });
+
+  it("does not take where the note stands from a page Back brings, which may be older than the desk", () => {
+    const { make } = fakeAutosaves();
+    const desks = createDesks({ makeAutosave: make });
+
+    const desk = desks.take(aNote(), "first drawing");
+    desk.store({ state: "published", no: 7 });
+    // Back shows the page as it was first drawn, from before the publish.
+    const again = desks.take(aNote(), "first drawing");
+
+    expect(again.view().stored).toMatchObject({ state: "published", no: 7 });
+  });
+
+  it("does not take where the note stands from a page while text here waits to be stored", () => {
+    const { make, made } = fakeAutosaves();
+    const desks = createDesks({ makeAutosave: make });
+
+    const desk = desks.take(aNote(), "first drawing");
+    desk.edit({ title: "A note", summary: "", topic: null, project: null, body: "Not stored yet." });
+    made[0]?.setUnsaved(true);
+    const again = desks.take(aNote({ state: "published", no: 7 }), "second drawing");
+
+    expect(again.view().stored).toMatchObject({ state: "draft", no: null });
+  });
+
   it("keeps text that is not stored, even when the page brings a newer version", () => {
     const { make } = fakeAutosaves();
     const desks = createDesks({ makeAutosave: make });

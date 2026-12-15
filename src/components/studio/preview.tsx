@@ -26,18 +26,23 @@ type Props = {
   body: string;
   /** The text as the server rendered it when the page was loaded, so the preview is there from the start. */
   initial: StudioRender;
+  /**
+   * The text `initial` was drawn from. It can differ from `body`: after Back, or with text not yet saved,
+   * the editor holds newer text than the page was drawn with, and the preview then asks for a new drawing.
+   */
+  initialBody: string;
 };
 
 /** The note as a reader will see it. The server renders it, with the code the public page uses. */
-export function Preview({ title, summary, body, initial }: Props) {
+export function Preview({ title, summary, body, initial, initialBody }: Props) {
   const id = useId();
   const [shown, setShown] = useState<{ body: string; content: ReactNode }>({
-    body,
+    body: initialBody,
     content: initial.status === "rendered" ? initial.content : null,
   });
   const [whyNot, setWhyNot] = useState<NotDrawn | null>(initial.status === "rendered" ? null : initial.status);
   /** The newest text, the text last sent, and whether an answer is still on its way. */
-  const flight = useRef({ wanted: body, asked: body, busy: false });
+  const flight = useRef({ wanted: body, asked: initialBody, busy: false });
 
   useEffect(() => {
     const now = flight.current;
