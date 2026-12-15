@@ -16,6 +16,14 @@ function build(): Auth {
     setupToken: env.STUDIO_SETUP_TOKEN,
     siteUrl: site.url,
     siteName: site.name,
+    /*
+      Cloudflare only appends to an x-forwarded-for the caller sent, so there the caller chooses what comes first.
+      cf-connecting-ip is Cloudflare's own header for the caller's address. Its documentation does not say in so
+      many words that a caller cannot set it on a request to a Worker, so the live site is checked for that
+      (docs/runbook.md, tasks/todo.md task 17).
+      https://developers.cloudflare.com/fundamentals/reference/http-headers/
+    */
+    clientAddressHeader: onWorkers() ? "cf-connecting-ip" : "x-forwarded-for",
   });
 }
 

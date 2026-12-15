@@ -40,7 +40,15 @@ The session is checked in three places. `src/proxy.ts` answers a signed-out requ
 - Losing the passkey means running a script with database access. That is deliberate: there is no recovery route for an attacker to try.
 - The setup token cannot expire by itself, so the instructions say to remove it after enrolling. Enrolment is closed by then anyway.
 - The rate limit protects little: the token is 256 random bits and a passkey cannot be guessed. What it bounds is noise. Someone on the owner's own network can still spend the ten attempts and lock sign-in for fifteen minutes.
-- The limit trusts the host to set `x-forwarded-for`. Vercel does. Behind a proxy that does not, every caller shares one count, or a caller can choose their own.
+- The limit trusts the host to set the address header. See the update below for Cloudflare.
 - Signing in on a second device does not end the session on the first. Only sign-out, expiry or a reset does.
 - Passkeys are bound to the site's host. A preview deployment on another host cannot use the production passkey.
 - The sign-in tables are Better Auth's. Their names and fields follow the library, not this project's conventions.
+
+## Update, 2026-12-15: on Cloudflare Workers
+
+The site moved to Cloudflare Workers (ADR-008). Two things changed.
+
+- **The session is checked in two places, not three.** `src/proxy.ts` is gone: the adapter runs Node middleware only experimentally, and it failed there. It existed because a prebuilt page shell had answered "200" before the page's own check ran. With Cache Components off (ADR-003) there is no prebuilt shell, so the guarded layout's `requireOwner()` runs before anything is sent and answers a signed-out visit with a real 307. Every studio server action still checks the session itself. The browser tests check both a studio page and a note's address in the studio, signed out.
+- **The rate limit reads `cf-connecting-ip` on Workers.** Cloudflare only appends to an `x-forwarded-for` the caller sent, so its first entry is the caller's choice, and the library skips a header with more than one address, which would put every caller in one shared count. `cf-connecting-ip` is Cloudflare's own header for the caller's address. Under Node (local and CI) the limit still reads `x-forwarded-for`. Cloudflare's documentation does not say outright that a caller cannot set `cf-connecting-ip` on a request that reaches a Worker, so the live site is tested for it: attempts that each forge a different value must still be counted as one caller (task 17).
+

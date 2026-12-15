@@ -41,18 +41,23 @@ const enrolWith = async (token: string) => {
 };
 
 test("a signed-out visit to the studio is redirected to sign-in", async ({ request }) => {
-  const response = await request.get("/studio", { maxRedirects: 0 });
-  expect(response.status()).toBe(307);
-  expect(response.headers().location).toContain("/studio/sign-in");
+  // A real redirect, sent before any of the page: the guarded layout checks the session first.
+  for (const path of ["/studio", "/studio/notes/00000000-0000-4000-8000-000000000000"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(response.headers().location, path).toContain("/studio/sign-in");
+  }
 
   await page.goto("/studio");
   await expect(page).toHaveURL(/\/studio\/sign-in$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
-test("a signed-out POST to a studio address is redirected, not run", async ({ request }) => {
+test("a signed-out POST to a studio address with an action it does not know is refused, not run", async ({ request }) => {
+  // The framework turns away an action id it does not know. A real action sent signed out is refused by
+  // its own check, which studio.spec.ts replays.
   const response = await request.post("/studio", { maxRedirects: 0, headers: { "next-action": "0".repeat(40) }, data: "[]" });
-  expect(response.status()).toBe(307);
+  expect(response.status()).toBe(400);
 });
 
 test("a wrong setup token is refused", async () => {

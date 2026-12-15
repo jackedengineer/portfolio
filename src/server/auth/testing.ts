@@ -6,4 +6,5 @@ export const testAuthSettings: AuthSettings = {
   setupToken: "test-only-setup-token-test-only-0000",
   siteUrl: "http://localhost:3000",
   siteName: "jackedengineer",
+  clientAddressHeader: "x-forwarded-for",
 };

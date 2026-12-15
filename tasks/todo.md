@@ -109,12 +109,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Remove `src/proxy.ts`. With no prebuilt shell, the guarded layout's own check now redirects before any page is sent. Every action keeps its own check.
 
 **Acceptance criteria:**
-- [ ] Signed out, a request for `/studio` or a note in the studio gets a redirect to sign-in, never a 200 with a page
-- [ ] Signed out, every studio action refuses (existing tests)
+- [x] Signed out, a request for `/studio` or a note in the studio gets a redirect to sign-in, never a 200 with a page
+- [x] Signed out, every studio action refuses (existing tests)
 
 **Verification:**
-- [ ] Browser tests on `next start`: `studio`
-- [ ] Tests pass: `pnpm vitest run src/app/studio`
+- [x] Browser tests on `next start`: `studio`
+- [x] Tests pass: `pnpm vitest run src/app/studio`
 
 **Dependencies:** Task 4
 
@@ -124,6 +124,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `e2e/studio.spec.ts`
 
 **Estimated scope:** Small
+
+**Result:** Done. Signed out, `/studio` and a note's studio address answer a real 307 to sign-in on `next start` and on the local Workers runtime, where the proxy had answered 500. Two things beyond the plan:
+- **The rate limit's address.** The sign-in limits read `x-forwarded-for`, which a caller can lead with any value on Cloudflare. On Workers they now read `cf-connecting-ip` (ADR-004 update). Cloudflare's documentation does not say outright that a caller cannot forge it, and the local runtime passes a forged one through, so task 17 tests it on the live site.
+- **One changed expectation.** `e2e/auth.setup.ts` asserted the proxy's 307 for a made-up action id. The framework now refuses it with 400, and runs nothing. A real action sent signed out is still refused by its own check (`e2e/studio.spec.ts`, which now checks the redirect to sign-in that the action itself sends).
 
 ## Task 6: The drawing Worker
 
@@ -391,6 +395,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - [ ] The `workers.dev` address answers nothing, the drawing Worker has no address, and its CPU limit reads back as 5 seconds
 - [ ] A deliberately slow text in the live studio's preview is answered "too heavy", or, if it ends the request instead, the owner is asked (spec, "Markdown time limit")
 - [ ] A request shows up in Workers Logs as the app's JSON line
+- [ ] Eleven sign-in attempts from one machine, each forging a different `cf-connecting-ip`, end in a 429: a caller cannot choose the address the limit counts (ADR-004 update). If they do not, stop and ask the owner before the studio is used
 
 **Verification:**
 - [ ] `pnpm smoke https://blog.jacked.dev`

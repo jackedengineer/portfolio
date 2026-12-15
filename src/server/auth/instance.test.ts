@@ -6,7 +6,9 @@ const current: { ctx: object; env: object } = { ctx: {}, env: {} };
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => current }));
 /* Each request's own database handle, so the test can see which one the sign-in service holds. */
 vi.mock("@/db/client", () => ({ getDb: () => ({ forRequest: current.ctx }) }));
-vi.mock("./auth", () => ({ createAuth: (db: unknown) => ({ db }) }));
+vi.mock("./auth", () => ({
+  createAuth: (db: unknown, settings: { clientAddressHeader: string }) => ({ db, header: settings.clientAddressHeader }),
+}));
 
 describe("getAuth", () => {
   beforeEach(() => {
@@ -25,12 +27,12 @@ describe("getAuth", () => {
     current.ctx = {};
     const first = getAuth();
     expect(getAuth()).toBe(first);
-    expect(first).toEqual({ db: { forRequest: current.ctx } });
+    expect(first).toEqual({ db: { forRequest: current.ctx }, header: "cf-connecting-ip" });
 
     current.ctx = {};
     const second = getAuth();
     expect(second).not.toBe(first);
-    expect(second).toEqual({ db: { forRequest: current.ctx } });
+    expect(second).toEqual({ db: { forRequest: current.ctx }, header: "cf-connecting-ip" });
   });
 
   it("under Node, keeps one for the process", async () => {
@@ -39,5 +41,6 @@ describe("getAuth", () => {
     const first = getAuth();
     current.ctx = {};
     expect(getAuth()).toBe(first);
+    expect(first).toMatchObject({ header: "x-forwarded-for" });
   });
 });

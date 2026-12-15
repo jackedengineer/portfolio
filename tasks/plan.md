@@ -92,7 +92,7 @@ The studio plan's threat model still holds. This move adds:
 - [x] Task 2: Build the site's Worker
 - [x] Task 3: Open the database connection per request
 - [x] Task 4: Public caching without Cache Components
-- [ ] Task 5: Studio guard without `proxy.ts`
+- [x] Task 5: Studio guard without `proxy.ts`
 - [ ] Task 6: The drawing Worker
 - [ ] Task 7: The site's Worker asks the drawing Worker and keeps the time
 - [ ] Task 8: The browser suite runs on the Workers runtime
