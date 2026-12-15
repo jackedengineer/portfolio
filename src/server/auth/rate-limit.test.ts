@@ -15,8 +15,8 @@ describe("limits on sign-in and enrolment attempts", async () => {
   const auth = createAuth(db, testAuthSettings);
   const attempt = (path: string, ip = "203.0.113.9") =>
     auth.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth${path}`, {
-        headers: { origin: testAuthSettings.siteUrl, "x-forwarded-for": ip },
+      new Request(`${testAuthSettings.studioUrl}/api/auth${path}`, {
+        headers: { origin: testAuthSettings.studioUrl, "x-forwarded-for": ip },
       }),
     );
   const statuses = async (path: string, times: number, ip?: string) => {
@@ -56,8 +56,8 @@ describe("limits on sign-in and enrolment attempts", async () => {
     // A second instance of the service, sharing only the database, refuses the next attempt.
     const another = createAuth(db, testAuthSettings);
     const response = await another.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth${enrol}`, {
-        headers: { origin: testAuthSettings.siteUrl, "x-forwarded-for": "203.0.113.9" },
+      new Request(`${testAuthSettings.studioUrl}/api/auth${enrol}`, {
+        headers: { origin: testAuthSettings.studioUrl, "x-forwarded-for": "203.0.113.9" },
       }),
     );
     expect(response.status).toBe(429);
@@ -67,8 +67,8 @@ describe("limits on sign-in and enrolment attempts", async () => {
     const onCloudflare = createAuth(db, { ...testAuthSettings, clientAddressHeader: "cf-connecting-ip" });
     const from = (path: string, cloudflareSays: string, callerSays: string) =>
       onCloudflare.handler(
-        new Request(`${testAuthSettings.siteUrl}/api/auth${path}`, {
-          headers: { origin: testAuthSettings.siteUrl, "cf-connecting-ip": cloudflareSays, "x-forwarded-for": callerSays },
+        new Request(`${testAuthSettings.studioUrl}/api/auth${path}`, {
+          headers: { origin: testAuthSettings.studioUrl, "cf-connecting-ip": cloudflareSays, "x-forwarded-for": callerSays },
         }),
       );
 

@@ -52,3 +52,17 @@ The site moved to Cloudflare Workers (ADR-008). Two things changed.
 - **The session is checked in two places, not three.** `src/proxy.ts` is gone: the adapter runs Node middleware only experimentally, and it failed there. It existed because a prebuilt page shell had answered "200" before the page's own check ran. With Cache Components off (ADR-003) there is no prebuilt shell, so the guarded layout's `requireOwner()` runs before anything is sent and answers a signed-out visit with a real 307. Every studio server action still checks the session itself. The browser tests check both a studio page and a note's address in the studio, signed out.
 - **The rate limit reads `cf-connecting-ip` on Workers.** Cloudflare only appends to an `x-forwarded-for` the caller sent, so its first entry is the caller's choice, and the library skips a header with more than one address, which would put every caller in one shared count. `cf-connecting-ip` is Cloudflare's own header for the caller's address. Under Node (local and CI) the limit still reads `x-forwarded-for`. Cloudflare's documentation does not say outright that a caller cannot set `cf-connecting-ip` on a request that reaches a Worker, so the live site is tested for it: attempts that each forge a different value must still be counted as one caller (task 17).
 
+
+## Update, 2026-12-15: the studio lives on the blog's address
+
+The site now has two addresses: the portfolio at `jacked.dev` and the blog at `blog.jacked.dev` (ADR-009). The studio and its sign-in moved to the blog.
+
+- **Bound to the blog.** The sign-in service's base address and its one trusted origin are the blog's. The passkey's relying party is `blog.jacked.dev`, so a passkey made there works only there.
+- **The cookie is the blog's alone.** It is set with no `Domain`, so the browser keeps it for `blog.jacked.dev` and never sends it to `jacked.dev` or any other subdomain. A browser test checks that the cookie's host is the blog's and that a visit to the portfolio goes without it.
+- **The portfolio hands over.** `jacked.dev/studio…` and `jacked.dev/api/auth…` redirect permanently to the same paths on the blog. A 308 keeps the method, so a sign-in posted to the portfolio arrives at the blog with the portfolio as its origin, and is refused: only the blog's origin is trusted. A browser test sends one.
+- **The owner's record is named after the host** (`owner@blog.jacked.dev`). It is internal: no mail is sent to it.
+
+Consequences:
+
+- Moving the blog to another address means enrolling a new passkey there: run `pnpm studio:reset`, set a setup token, and enrol at the new address. The old owner record is left behind with the old host in its name.
+- Local development signs in at `blog.localhost`, not `localhost`. A passkey enrolled at `localhost` before this change no longer works; reset and enrol again.

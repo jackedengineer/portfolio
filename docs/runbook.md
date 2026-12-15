@@ -36,7 +36,8 @@ Their types are generated into `cloudflare-env.d.ts` by `pnpm cf:typegen`. CI fa
 
 | Name | Kind | What |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | Build-time value | The site's address, without a trailing slash |
+| `NEXT_PUBLIC_SITE_URL` | Build-time value | The portfolio's address, `https://jacked.dev`, without a trailing slash |
+| `NEXT_PUBLIC_BLOG_URL` | Build-time value | The blog's address, `https://blog.jacked.dev`. The studio, its sign-in and the passkey are bound to it |
 | `BETTER_AUTH_SECRET` | Secret | Signs session cookies |
 | `STUDIO_SETUP_TOKEN` | Secret, temporary | Enrols the first passkey; deleted after enrolling |
 
@@ -115,6 +116,8 @@ A tag refresh that fails to reach D1 is not reported back to the studio: the act
 ## Logs
 
 Workers Logs keep every request (`wrangler.jsonc`, `observability`). After the first deploy, check that a studio request's log does not keep its `cookie` header, which carries the session (task 17).
+
+`failed to get redirect response` can appear when a server action that redirects is sent without the browser's own navigation headers, for example by a script replaying it. The framework then tries to fetch the redirect's target from the site's own address. If that fails, it sends a plain redirect instead, which is still correct. The browser tests see it once, from the test that replays an action signed out; the studio's own sign-in and actions do not take that path.
 
 ## Deploying
 

@@ -113,7 +113,7 @@ The studio plan's threat model still holds. This move adds:
 - [x] Task 11: Route by host
 - [x] Task 12: Public pages link to the right address
 - [x] Task 13: Feed, Markdown copies, `llms.txt` and the studio's links
-- [ ] Task 14: The studio and sign-in on the blog's address
+- [x] Task 14: The studio and sign-in on the blog's address
 
 ### Checkpoint: Module 2
 

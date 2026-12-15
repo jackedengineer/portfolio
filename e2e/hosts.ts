@@ -1,4 +1,4 @@
-import { type APIRequestContext, type PlaywrightWorkerArgs, test as base } from "@playwright/test";
+import { type APIRequestContext, type BrowserContext, type PlaywrightWorkerArgs, test as base } from "@playwright/test";
 
 import { BLOG, PORT, SITE } from "./data";
 
@@ -28,6 +28,14 @@ export const test = base.extend<Hosts>({
 });
 
 export { expect } from "@playwright/test";
+
+/**
+ * The Cookie header this browser would send to the blog. The request clients above carry no cookies of
+ * their own, so a request made "as the owner" or "with a copied cookie" passes this along.
+ */
+export async function blogCookies(context: BrowserContext): Promise<string> {
+  return (await context.cookies(BLOG)).map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
+}
 
 /** Asks for a full address on the host it names, following no redirects. */
 export function askFor({ site, blog }: Pick<Hosts, "site" | "blog">, address: string) {

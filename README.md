@@ -53,13 +53,13 @@ pnpm db:seed
 
 ## The studio
 
-The studio at `/studio` is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in `.env.local`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN`. Each is a random value; this prints one:
+The studio at `/studio` on the blog's address (`blog.localhost:3000` locally, `blog.jacked.dev` live) is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in `.env.local`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN`. Each is a random value; this prints one:
 
 ```bash
 openssl rand -hex 32
 ```
 
-To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
+To enrol your passkey, open `http://blog.localhost:3000/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
 
 After that, sign in at `/studio/sign-in`.
 
@@ -71,7 +71,7 @@ pnpm studio:reset
 
 It prints the exact command that does the reset, which names the database so it cannot hit the wrong one. After a reset, set a new `STUDIO_SETUP_TOKEN` on the host and enrol again at `/studio/setup`.
 
-A passkey is tied to the site's address. One made on `localhost` does not work on the live site, and the other way round.
+A passkey is tied to the blog's address. One made on `blog.localhost` does not work on the live site, and the other way round. The portfolio's `/studio` sends you to the blog's.
 
 ### Writing and publishing
 

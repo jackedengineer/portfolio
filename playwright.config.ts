@@ -40,7 +40,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? "github" : "list",
-  use: { baseURL: SITE, trace: "off" },
+  // The studio is on the blog, and most tests are about the studio. Public pages name their host in full.
+  use: { baseURL: BLOG, trace: "off" },
   projects: [
     // Enrols the owner's passkey once and saves the signed-in session for the other tests.
     { name: "enrol", testMatch: "**/auth.setup.ts", use: { ...devices["Desktop Chrome"] } },

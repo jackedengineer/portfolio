@@ -35,6 +35,10 @@ const nextConfig: NextConfig = {
       ...toBlog("/notes/:slug", "/:slug"),
       ...toBlog("/md/:file", "/:file"),
       { source: "/feed.xml", has: on(SITE), destination: `${origins.blog}/feed.xml`, permanent: true },
+      // The studio, its sign-in and its cookies live on the blog alone (ADR-004). A 308 keeps the method, and
+      // a sign-in posted here arrives at the blog from this origin, which the blog does not trust.
+      { source: "/studio/:path*", has: on(SITE), destination: `${origins.blog}/studio/:path*`, permanent: true },
+      { source: "/api/auth/:path*", has: on(SITE), destination: `${origins.blog}/api/auth/:path*`, permanent: true },
     ];
   },
   async rewrites() {

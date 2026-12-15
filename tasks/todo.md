@@ -319,7 +319,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Acceptance criteria:**
 - [x] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
 - [x] `blog.jacked.dev/<address>.md` answers the Markdown copy
-- [ ] Every studio browser test passes at its new address
+- [x] Every studio browser test passes at its new address (in task 14)
 
 **Verification:**
 - [ ] `pnpm test:e2e`
@@ -340,13 +340,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** The sign-in service's base address, trusted origin and passkey binding move to the blog. Its cookies stay host-only. Update ADR-004.
 
 **Acceptance criteria:**
-- [ ] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
-- [ ] After sign-in, requests to `localhost` carry no session cookie
-- [ ] A sign-in attempt from the portfolio's origin is refused
+- [x] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
+- [x] After sign-in, requests to `localhost` carry no session cookie
+- [x] A sign-in attempt from the portfolio's origin is refused
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/auth.setup.ts e2e/studio.spec.ts`
-- [ ] Tests pass: `pnpm vitest run src/server/auth`
+- [x] `pnpm test:e2e e2e/auth.setup.ts e2e/studio.spec.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth`
 
 **Dependencies:** Task 13
 
@@ -356,6 +356,8 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `docs/decisions/ADR-004-passkey-only-sign-in.md`
 
 **Estimated scope:** Medium
+
+**Result:** the sign-in service's base address, trusted origin and passkey relying party are the blog's, and a unit test fails if the live service is built with the portfolio's. The portfolio's `/studio…` and `/api/auth…` (deferred from task 11) redirect to the blog with a 308. Browser tests check those redirects, that a sign-in posted from the portfolio's origin is refused with 403, that every cookie the studio sets belongs to `blog.localhost`, and that a visit to the portfolio goes without the session cookie. The browser tests now use the blog as their base address; requests made from the test runner name their host in a header, because Node cannot resolve `blog.localhost`, and carry the browser's blog cookies when they act as the owner. All 139 browser tests pass on the Workers runtime. The framework logs one `failed to get redirect response` during the test that replays an action signed out: the runbook explains it.
 
 ## Checkpoint: Module 2
 

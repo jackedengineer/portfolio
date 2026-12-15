@@ -40,7 +40,7 @@ describe("sign-in settings", async () => {
   });
 
   it("marks the cookie Secure when the site is served over https", async () => {
-    const context = await createAuth(db, { ...testAuthSettings, siteUrl: "https://example.com" }).$context;
+    const context = await createAuth(db, { ...testAuthSettings, studioUrl: "https://example.com" }).$context;
     expect(context.authCookies.sessionToken.name).toBe("__Secure-studio.session_token");
     expect(context.authCookies.sessionToken.attributes.secure).toBe(true);
   });
@@ -48,15 +48,15 @@ describe("sign-in settings", async () => {
   it("asks the passkey device to verify the person and to hold a discoverable passkey", async () => {
     const auth = createAuth(db, testAuthSettings);
     const begin = await auth.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth/enrolment/begin`, {
+      new Request(`${testAuthSettings.studioUrl}/api/auth/enrolment/begin`, {
         method: "POST",
-        headers: { "content-type": "application/json", origin: testAuthSettings.siteUrl },
+        headers: { "content-type": "application/json", origin: testAuthSettings.studioUrl },
         body: JSON.stringify({ token: testAuthSettings.setupToken }),
       }),
     );
     const cookie = begin.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     const options = await auth.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth/passkey/generate-register-options`, { headers: { cookie } }),
+      new Request(`${testAuthSettings.studioUrl}/api/auth/passkey/generate-register-options`, { headers: { cookie } }),
     );
     expect(await options.json()).toMatchObject({
       authenticatorSelection: { residentKey: "required", userVerification: "required" },

@@ -1,5 +1,5 @@
 import { BLOG, DRAFT_TITLE, OWNER_STATE, SITE } from "./data";
-import { expect, test } from "./hosts";
+import { blogCookies, expect, test } from "./hosts";
 
 const ON_THE_SITE = ["/", "/llms.txt", "/no-such-page"];
 const ON_THE_BLOG = ["/", "/a-like-is-a-pull-request", "/a-like-is-a-pull-request.md", "/feed.xml", "/studio/sign-in", "/api/auth/get-session", "/no-such-page"];
@@ -19,12 +19,12 @@ test("every response carries the security headers", async ({ site, blog }) => {
   }
 });
 
-test("the site's script files are kept by the browser and not sniffed", async ({ page, request }) => {
+test("the site's script files are kept by the browser and not sniffed", async ({ page, site }) => {
   // On Cloudflare these come straight from static assets, past next.config.ts, so public/_headers sets them.
   await page.goto(`${SITE}/`);
   const script = await page.locator('script[src*="/_next/static/"]').first().getAttribute("src");
   expect(script, "the page loads no script from /_next/static/").toBeTruthy();
-  const headers = (await request.get(script!)).headers();
+  const headers = (await site.get(script!)).headers();
   expect(headers["cache-control"]).toMatch(/max-age=31536000/);
   expect(headers["cache-control"]).toContain("immutable");
   expect(headers["x-content-type-options"]).toBe("nosniff");
@@ -59,14 +59,14 @@ test.describe("under the script policy", () => {
     expect(violations).toEqual([]);
   });
 
-  test("a signed-in studio page may not be stored by the browser or anything between", async ({ page, request }) => {
+  test("a signed-in studio page may not be stored by the browser or anything between", async ({ page, blog }) => {
     await page.goto("/studio");
     await page.getByRole("link", { name: new RegExp(DRAFT_TITLE) }).click();
     await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(DRAFT_TITLE);
 
     // The list and a draft with unpublished text, asked for with the owner's cookie.
     for (const path of ["/studio", new URL(page.url()).pathname]) {
-      const response = await request.get(path);
+      const response = await blog.get(path, { headers: { cookie: await blogCookies(page.context()) } });
       expect(response.status(), path).toBe(200);
       expect(response.headers()["cache-control"], path).toContain("no-store");
     }

@@ -47,12 +47,12 @@ describe("enrolment through the sign-in service", async () => {
   afterAll(close);
   beforeEach(() => emptyTables(db));
 
-  const url = (path: string) => `${testAuthSettings.siteUrl}/api/auth${path}`;
+  const url = (path: string) => `${testAuthSettings.studioUrl}/api/auth${path}`;
   const begin = (settings: typeof testAuthSettings, body: unknown) =>
     createAuth(db, settings).handler(
       new Request(url("/enrolment/begin"), {
         method: "POST",
-        headers: { "content-type": "application/json", origin: settings.siteUrl },
+        headers: { "content-type": "application/json", origin: settings.studioUrl },
         body: JSON.stringify(body),
       }),
     );
@@ -62,7 +62,7 @@ describe("enrolment through the sign-in service", async () => {
   const startRegistration = (cookie?: string) =>
     createAuth(db, testAuthSettings).handler(
       new Request(url("/passkey/generate-register-options"), {
-        headers: { origin: testAuthSettings.siteUrl, ...(cookie ? { cookie } : {}) },
+        headers: { origin: testAuthSettings.studioUrl, ...(cookie ? { cookie } : {}) },
       }),
     );
   const users = async () => (await db.select().from(user)).length;
@@ -109,7 +109,7 @@ describe("enrolment through the sign-in service", async () => {
     const ticket = cookiesFrom(await begin(testAuthSettings, { token }));
     const response = await startRegistration(ticket);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ challenge: expect.any(String), rp: { id: "localhost" } });
+    expect(await response.json()).toMatchObject({ challenge: expect.any(String), rp: { id: "blog.localhost" } });
     expect(await users()).toBe(1);
   });
 
