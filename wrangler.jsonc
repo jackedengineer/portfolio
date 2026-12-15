@@ -1,0 +1,48 @@
+// The site's Worker: the Next.js app, built by @opennextjs/cloudflare.
+// Field reference: node_modules/wrangler/config-schema.json. Runbook: docs/runbook.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jacked",
+  "main": ".open-next/worker.js",
+  // The newest date the pinned runtime (workerd 1.20261208.1) supports.
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+
+  // Reachable only at its own domains, never at *.workers.dev or a preview address.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  },
+
+  "services": [
+    // The adapter calls the Worker itself to refresh pages in the background.
+    { "binding": "WORKER_SELF_REFERENCE", "service": "jacked" }
+  ],
+
+  // The adapter's caches: entries in R2, tag times in D1, background refreshes in a Durable Object.
+  "r2_buckets": [{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "jacked-cache" }],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "jacked-tags",
+      // Set when the database is created (task 17). Any value works locally.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }],
+
+  // Postgres on Neon. Locally, scripts/cf-preview.ts points this at DATABASE_URL.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // Set when the configuration is created (task 16). Any value works locally.
+      "id": "00000000000000000000000000000000"
+    }
+  ]
+}

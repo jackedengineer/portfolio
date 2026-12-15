@@ -89,7 +89,7 @@ The studio plan's threat model still holds. This move adds:
 ### Module 1: `cf-runtime` (branch `feature/cf-runtime`)
 
 - [x] Task 1: Prove the four unknowns on the Workers runtime
-- [ ] Task 2: Build the site's Worker
+- [x] Task 2: Build the site's Worker
 - [ ] Task 3: Open the database connection per request
 - [ ] Task 4: Public caching without Cache Components
 - [ ] Task 5: Studio guard without `proxy.ts`
