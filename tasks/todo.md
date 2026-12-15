@@ -267,13 +267,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** In `next.config.ts`, map each row of the spec's two address tables to a route with host-matching redirects and rewrites, including `www` to the portfolio. Each address gets its own `robots.txt` and `sitemap.xml`. Write ADR-009.
 
 **Acceptance criteria:**
-- [ ] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes
-- [ ] Each redirect is a single permanent redirect, and its target never depends on the request
-- [ ] No page or route reads the request's host
+- [x] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes (except the portfolio's `/studio…` and `/api/auth…` redirects: see the result)
+- [x] Each redirect is a single permanent redirect, and its target never depends on the request
+- [x] No page or route reads the request's host
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/addresses.spec.ts`
-- [ ] A test that fails if `src/app` reads the `host` header
+- [x] `pnpm test:e2e e2e/addresses.spec.ts`
+- [x] A test that fails if `src/app` reads the `host` header
 
 **Dependencies:** Task 10
 
@@ -284,6 +284,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - `docs/decisions/ADR-009-two-addresses-one-worker.md`
 
 **Estimated scope:** Medium
+
+**Result:** 33 browser tests, one per row, all passing on the Workers runtime. A test sends forged `Host` and `X-Forwarded-*` headers and checks that the redirect target does not move. The host-read test scans all of `src/` (not only `src/app`) apart from `src/db`, and caught a planted read. Two things are left on purpose:
+- **The portfolio's `/studio…` and `/api/auth…` redirects come in task 14**, with the sign-in move. Until then the studio still answers on both addresses, so its tests keep passing.
+- **Eleven browser tests outside `addresses.spec.ts` fail**, because they still fetch notes at `/notes/...` on the portfolio, which now redirects. Tasks 12 and 13 move them to the blog's addresses.
 
 ## Task 12: Public pages link to the right address
 

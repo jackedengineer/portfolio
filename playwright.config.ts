@@ -2,9 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { defineConfig, devices } from "@playwright/test";
 
-import { E2E_SECRET, E2E_SETUP_TOKEN } from "./e2e/data";
-
-const PORT = 3210;
+import { BLOG, E2E_SECRET, E2E_SETUP_TOKEN, PORT, SITE } from "./e2e/data";
 
 const databaseUrl = process.env.E2E_DATABASE_URL;
 if (!databaseUrl) {
@@ -24,8 +22,8 @@ if (!databaseUrl) {
 /** What the Workers read at run time, test-only values all. They guard nothing but the throwaway database above. */
 const testEnv = {
   DATABASE_URL: databaseUrl,
-  NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
-  NEXT_PUBLIC_BLOG_URL: `http://blog.localhost:${PORT}`,
+  NEXT_PUBLIC_SITE_URL: SITE,
+  NEXT_PUBLIC_BLOG_URL: BLOG,
   BETTER_AUTH_SECRET: E2E_SECRET,
   STUDIO_SETUP_TOKEN: E2E_SETUP_TOKEN,
 };
@@ -42,7 +40,7 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? "github" : "list",
-  use: { baseURL: `http://localhost:${PORT}`, trace: "off" },
+  use: { baseURL: SITE, trace: "off" },
   projects: [
     // Enrols the owner's passkey once and saves the signed-in session for the other tests.
     { name: "enrol", testMatch: "**/auth.setup.ts", use: { ...devices["Desktop Chrome"] } },
@@ -50,7 +48,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `pnpm e2e:prepare && pnpm cf:build && pnpm cf:preview --env-file ${ENV_FILE} --port ${PORT}`,
-    url: `http://localhost:${PORT}`,
+    url: SITE,
     reuseExistingServer: false,
     timeout: 600_000,
     // The build reads the two origins, and the database step reads E2E_DATABASE_URL.

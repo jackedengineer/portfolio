@@ -5,7 +5,7 @@ const LIMIT = 80;
  * at one of these addresses would be hidden by the route. slug.test.ts reads
  * src/app and fails if a route is missing here.
  */
-const RESERVED = new Set(["api", "md", "notes", "studio"]);
+const RESERVED = new Set(["api", "blog", "md", "notes", "studio"]);
 
 /** Whether the site uses this address for its own pages, so no note may have it. */
 export function isReserved(slug: string): boolean {

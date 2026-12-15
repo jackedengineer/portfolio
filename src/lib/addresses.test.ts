@@ -39,3 +39,18 @@ describe("readOrigins", () => {
     expect(() => readOrigins(source)).toThrow(message);
   });
 });
+
+describe("the request's host", () => {
+  // The host picks the route in next.config.ts. A page that read it could be stored once per host, and a
+  // redirect built from it would send readers wherever the request said (ADR-009).
+  it("is read by no page, route or server code", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const src = path.resolve(import.meta.dirname, "..");
+    const reads = /\.get\(\s*["'](?:x-forwarded-)?host["']\s*\)|nextUrl\.(?:host|hostname|origin)\b|\.url\)\.(?:host|hostname|origin)\b/;
+    const offenders = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && !file.startsWith(`db${path.sep}`))
+      .filter((file) => reads.test(readFileSync(path.join(src, file), "utf8")));
+    expect(offenders).toEqual([]);
+  });
+});
