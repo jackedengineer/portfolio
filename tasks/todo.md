@@ -57,22 +57,25 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** The app's database handle belongs to one request. On the Workers runtime it comes from the Hyperdrive binding, elsewhere from `DATABASE_URL`. The data functions keep taking a `Database` handle and do not change. The Node commands (`db:migrate`, `db:seed`, `studio:reset`) keep their own connection. Update ADR-001.
 
 **Acceptance criteria:**
-- [ ] No module keeps a pool, client or connection between requests: a test shows two requests get two clients
-- [ ] After 50 requests to the local Worker, Postgres shows no connections left open by the app
-- [ ] The sign-in service answers on the Workers runtime
+- [x] No module keeps a pool, client or connection between requests: a test shows two requests get two clients
+- [x] After 50 requests to the local Worker, Postgres shows no connections left open by the app
+- [x] The sign-in service answers on the Workers runtime
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/db`
-- [ ] Manual: `pg_stat_activity` after a burst of requests on `cf:preview`
+- [x] Tests pass: `pnpm vitest run src/db`
+- [x] Manual: `pg_stat_activity` after a burst of requests on `cf:preview`
 
 **Dependencies:** Task 2
 
 **Files likely touched:**
 - `src/db/client.ts`, `src/db/client.test.ts`
-- `src/server/env.ts`
+- `src/db/connect.ts`, `src/db/connect.test.ts`
+- `src/server/runtime.ts`, `src/server/auth/instance.ts`, `src/server/auth/instance.test.ts`
 - `docs/decisions/ADR-001-postgres-with-drizzle-and-pg.md`
 
 **Estimated scope:** Medium
+
+**Result:** 50 parallel sign-in requests on `cf:preview` (10 answered, 40 refused by the rate limit, which is counted in the database) left 0 connections in `pg_stat_activity` and logged no error. The sign-in service is now per request too, because it holds a database handle.
 
 ## Task 4: Public caching without Cache Components
 
