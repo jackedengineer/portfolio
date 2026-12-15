@@ -125,6 +125,25 @@ Workers Logs keep every request (`wrangler.jsonc`, `observability`). After the f
 
 `failed to get redirect response` can appear when a server action that redirects is sent without the browser's own navigation headers, for example by a script replaying it. The framework then tries to fetch the redirect's target from the site's own address. If that fails, it sends a plain redirect instead, which is still correct. The browser tests see it once, from the test that replays an action signed out; the studio's own sign-in and actions do not take that path.
 
+## The smoke test
+
+After a deploy, check each live address:
+
+```bash
+NEXT_PUBLIC_SITE_URL=https://jacked.dev NEXT_PUBLIC_BLOG_URL=https://blog.jacked.dev pnpm smoke https://blog.jacked.dev
+```
+
+It sends only GET requests and follows no redirects. On the blog it checks:
+- the home page and the security headers;
+- robots.txt, the sitemap and the feed;
+- the newest note, its canonical address, its Markdown copy and its old address;
+- an unknown address answers 404;
+- a signed-out visit to the studio goes to sign-in.
+
+On the portfolio it checks the home page, robots.txt, `llms.txt`, and the one-step redirects to the blog and from `www`. On an https address it also checks that `http://` redirects to `https://`. Each check prints a pass or fail line, and any failure exits with an error.
+
+The browser tests run it against the local build (`e2e/smoke.spec.ts`), so a smoke test that drifts from the site fails there first.
+
 ## Deploying
 
 Not set up yet (tasks 17 and 18). The order matters: the drawing Worker first, because the site's Worker binds to it; then the adapter's cache tables and entries (`opennextjs-cloudflare populateCache remote`); then the site's Worker.

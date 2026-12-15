@@ -452,10 +452,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Files likely touched:**
 - `wrangler.jsonc`, `workers/render/wrangler.jsonc`
-- `scripts/smoke.ts`
+- `scripts/smoke/checks.ts`, `scripts/smoke/run.ts`
 - `docs/runbook.md`
 
 **Estimated scope:** Medium
+
+**Built ahead, before the accounts exist:** `pnpm smoke <address>`. Unit tests run it against a fake site, healthy and then broken one way at a time. `e2e/smoke.spec.ts` runs it against the local Workers build on both addresses, so CI runs it too. `SMOKE_CONNECT` sends its requests to a given address with the real host, because Node cannot resolve `*.localhost`.
 
 ## Task 18: Deploy from CI
 

@@ -25,7 +25,8 @@
     "cf:typegen": "wrangler types cloudflare-env.d.ts --env-interface CloudflareEnv --env-file .env.example -c wrangler.jsonc -c workers/render/wrangler.jsonc",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "tsx scripts/cf-preview.ts",
-    "cf:size": "tsx scripts/cf-size.ts"
+    "cf:size": "tsx scripts/cf-size.ts",
+    "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke/run.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.28",
