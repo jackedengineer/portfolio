@@ -361,8 +361,25 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 ## Checkpoint: Module 2
 
-- [ ] Code, security and accessibility reviews done, required findings fixed
+- [x] Code, security and accessibility reviews done, required findings fixed
 - [ ] Pull request opened, CI green
+
+**Review outcomes:**
+- **Code review** asked for changes. Fixed:
+  - CI would have failed: `pnpm check` loads `next.config.ts`, which needs both addresses, and CI set them for one step only. Both are now set for the whole job, and `pnpm check` was run without the local env file to match.
+  - The Worker types file lacked `NEXT_PUBLIC_BLOG_URL`; regenerated.
+  - `www` took two redirects to reach a note; the blog's rules now cover `www` and run before its catch-all.
+  - The notes list and note pages dropped the feed link, because a page's alternate links replace the layout's.
+  - The reserved-name test missed route groups and root metadata images (`icon.tsx` answers at `/icon`); it now walks both and `public/`, and fails on a planted `icon.tsx`.
+  - `/md/<anything>` and `/blog/robots.txt` or `/blog/sitemap.xml` answered on the wrong host; the first now needs a `.md` file, and the second redirects to the blog's top.
+  - The address-writing scan missed `"/notes/" + slug`.
+- **Security review** found nothing critical, high or medium. Fixed:
+  - The two origins could share a host on another port or scheme, and `http:` was allowed for a public host. Both are refused now; `http:` stays allowed for `localhost` and its subdomains.
+  - The host-read scan now ignores case and catches `headers.host`, `Forwarded`, `X-Forwarded-Proto`, and the request's own URL used whole or as a base. It also scans `content/`.
+  - ADR-004 credited the trusted-origin list for refusing a sign-in from the portfolio; the sign-in gate does it.
+- **Left for the owner:** the wildcard DNS record (spec, open question 2).
+- **Deferred:** a catch-all redirect for unknown hosts. Custom Domains already limit the Worker to its three hosts, and the rule could change how the adapter's own revalidation requests are routed, which can only be seen on Cloudflare.
+- **Accessibility review** found no axe violations. Fixed: a long new address overflowed the studio's notice at 320 px; the "not found" page had no title of its own; a note page marked the Notes tab as the current page rather than the current section; the studio's brand link went to the blog instead of the portfolio; the address-change announcement read the full address.
 
 ---
 

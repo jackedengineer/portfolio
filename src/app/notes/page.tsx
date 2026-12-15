@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Notes",
   description: "Every write-up in the log, newest first.",
-  alternates: { canonical: addresses.notes },
+  // A page's alternates replace the layout's, so the feed is named again here.
+  alternates: { canonical: addresses.notes, types: { "application/atom+xml": addresses.feed } },
   openGraph: { type: "website", siteName: site.name, url: addresses.notes },
 };
 

@@ -276,6 +276,20 @@ test.describe("the studio", () => {
       return note.id;
     }
 
+    test("a long new address wraps where it is shown, and is not cut off", async ({ page }) => {
+      // An address is one word, up to 80 characters, with nowhere to break unless the page allows it anywhere.
+      const address = `a${Date.now()}${"b".repeat(60)}`;
+      await openEditor(page, (await createNote(db, { title: "Moved to a long address" })).id);
+      const publishing = page.getByRole("region", { name: "Publishing" });
+      await publishing.getByRole("button", { name: "Change the address" }).click();
+      await publishing.getByLabel("New address").fill(address);
+      await publishing.getByRole("button", { name: "Save the address" }).click();
+      await expect(page.getByRole("status").filter({ hasText: `The address is now ${address}.` })).toBeVisible();
+
+      expect(await runsOffTheEdge(page, "main")).toEqual([]);
+      expect(await fitsItsWidth(page)).toBe(true);
+    });
+
     test("no control that Shift+Tab reaches is left behind the bar", async ({ page }) => {
       await openEditor(page, await longNote());
       await page.getByRole("textbox", { name: "Text" }).click();

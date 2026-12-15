@@ -38,10 +38,34 @@ test.describe("what a reader sees", () => {
     await expect(page.getByText("packages/database/src/schema.ts")).toBeVisible();
   });
 
+  test("the Notes tab is the current page on the list, and only the current section on a note", async ({ page }) => {
+    const notes = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Notes" });
+    await page.goto(`${BLOG}/`);
+    await expect(notes).toHaveAttribute("aria-current", "page");
+    await page.goto(`${BLOG}/${NOTE}`);
+    await expect(notes).toHaveAttribute("aria-current", "true");
+  });
+
+  test("a page that is not there is titled so, on either address", async ({ page }) => {
+    for (const address of [`${SITE}/never-existed`, `${BLOG}/never-existed`]) {
+      await page.goto(address);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("never logged");
+      await expect(page, address).toHaveTitle(/^Not found · /);
+    }
+  });
+
   test("a note's canonical address is on the blog", async ({ blog }) => {
     const html = await (await blog.get(`/${NOTE}`)).text();
     expect(html).toContain(`<link rel="canonical" href="${BLOG}/${NOTE}"/>`);
     expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${BLOG}/${NOTE}.md"/>`);
+  });
+
+  test("every page names the feed, the notes list and a note included", async ({ site, blog }) => {
+    // A page's own alternate links replace the layout's, so each page that has some must name the feed too.
+    const feed = `<link rel="alternate" type="application/atom+xml" href="${BLOG}/feed.xml"/>`;
+    for (const [client, path] of [[site, "/"], [blog, "/"], [blog, `/${NOTE}`]] as const) {
+      expect(await (await client.get(path)).text(), path).toContain(feed);
+    }
   });
 
   test("a note has a plain Markdown copy", async ({ blog }) => {

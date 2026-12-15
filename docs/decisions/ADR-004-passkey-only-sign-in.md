@@ -59,7 +59,7 @@ The site now has two addresses: the portfolio at `jacked.dev` and the blog at `b
 
 - **Bound to the blog.** The sign-in service's base address and its one trusted origin are the blog's. The passkey's relying party is `blog.jacked.dev`, so a passkey made there works only there.
 - **The cookie is the blog's alone.** It is set with no `Domain`, so the browser keeps it for `blog.jacked.dev` and never sends it to `jacked.dev` or any other subdomain. A browser test checks that the cookie's host is the blog's and that a visit to the portfolio goes without it.
-- **The portfolio hands over.** `jacked.dev/studio…` and `jacked.dev/api/auth…` redirect permanently to the same paths on the blog. A 308 keeps the method, so a sign-in posted to the portfolio arrives at the blog with the portfolio as its origin, and is refused: only the blog's origin is trusted. A browser test sends one.
+- **The portfolio hands over.** `jacked.dev/studio…` and `jacked.dev/api/auth…` redirect permanently to the same paths on the blog. A 308 keeps the method, so a sign-in posted from a portfolio page arrives at the blog from another site, and the sign-in gate refuses it before the service runs: the browser marks it `Sec-Fetch-Site: same-site`, and the gate refuses that and `cross-site` (`src/server/auth/gate.ts`). The service's trusted-origin check does not cover this case, because it only looks at requests that carry a cookie. A browser test sends one.
 - **The owner's record is named after the host** (`owner@blog.jacked.dev`). It is internal: no mail is sent to it.
 
 Consequences:

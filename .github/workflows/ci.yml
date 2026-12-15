@@ -35,6 +35,10 @@ jobs:
 
     env:
       E2E_DATABASE_URL: postgres://portfolio:ci-only@localhost:5432/portfolio_e2e
+      # The two addresses are fixed into the build, and next.config.ts reads them whenever it loads,
+      # type generation in "pnpm check" included. The browser tests set their own.
+      NEXT_PUBLIC_SITE_URL: https://jacked.dev
+      NEXT_PUBLIC_BLOG_URL: https://blog.jacked.dev
       NEXT_TELEMETRY_DISABLED: "1"
       WRANGLER_SEND_METRICS: "false"
 
@@ -62,8 +66,6 @@ jobs:
       - name: Migrate and seed twice, and build with nothing published
         env:
           DATABASE_URL: postgres://portfolio:ci-only@localhost:5432/portfolio_ci
-          NEXT_PUBLIC_SITE_URL: https://jacked.dev
-          NEXT_PUBLIC_BLOG_URL: https://blog.jacked.dev
           PGPASSWORD: ci-only
         run: |
           createdb -h localhost -U portfolio portfolio_ci

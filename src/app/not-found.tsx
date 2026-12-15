@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { addresses } from "@/lib/addresses";
+
+export const metadata: Metadata = { title: "Not found" };
 
 export default function NotFound() {
   return (

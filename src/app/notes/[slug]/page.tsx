@@ -21,11 +21,15 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const note = await publishedNote((await params).slug);
-  if (!note) return {};
+  if (!note) return { title: "Not found" };
   return {
     title: note.title,
     description: note.summary,
-    alternates: { canonical: addresses.note(note.slug), types: { "text/markdown": addresses.noteMarkdown(note.slug) } },
+    // A page's alternates replace the layout's, so the feed is named again here.
+    alternates: {
+      canonical: addresses.note(note.slug),
+      types: { "text/markdown": addresses.noteMarkdown(note.slug), "application/atom+xml": addresses.feed },
+    },
     openGraph: {
       type: "article",
       siteName: site.name,
@@ -67,7 +71,7 @@ export default async function NotePage({ params }: Props) {
 
   return (
     <>
-      <SiteHeader sheet={`note ${noteNumber(note.no)}`} current="notes" />
+      <SiteHeader sheet={`note ${noteNumber(note.no)}`} current="notes" within />
 
       <main className="pt-[clamp(32px,4.5vw,64px)] pb-[clamp(48px,6vw,88px)]">
         <article className="sheet flex flex-col gap-8">

@@ -254,6 +254,8 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    /* A note's address is one long word; it must wrap on a narrow screen, not be cut off. */
+    overflow-wrap: anywhere;
     padding: 16px 18px;
     border: var(--rule-heavy) solid var(--color-pen-deep);
     border-radius: 6px;
@@ -408,7 +410,7 @@
     transition: background-color 150ms ease;
   }
 
-  .tab[aria-current="page"] {
+  .tab[aria-current] {
     background: var(--color-mark);
   }
 
@@ -672,7 +674,7 @@
     background-color: var(--color-mark-soft);
   }
 
-  .tab:not(.tab-solid):not([aria-current="page"]):hover {
+  .tab:not(.tab-solid):not([aria-current]):hover {
     background: var(--color-mark-soft);
   }
 }

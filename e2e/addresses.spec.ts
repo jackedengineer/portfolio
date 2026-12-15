@@ -55,6 +55,11 @@ test.describe("jacked.dev, the portfolio", () => {
     [`/notes/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
     [`/md/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
     ["/feed.xml", `${BLOG}/feed.xml`],
+    ["/studio/sign-in", `${BLOG}/studio/sign-in`],
+    ["/api/auth/get-session", `${BLOG}/api/auth/get-session`],
+    // Where the blog's robots.txt and sitemap are built. Only the blog may answer them, at its own top.
+    ["/blog/robots.txt", `${BLOG}/robots.txt`],
+    ["/blog/sitemap.xml", `${BLOG}/sitemap.xml`],
   ]) {
     test(`${path} redirects once to the blog`, async ({ site, blog }) => {
       await redirectsOnce(site, SITE, path, to, blog);
@@ -71,10 +76,26 @@ test.describe("jacked.dev, the portfolio", () => {
 test.describe("www.jacked.dev", () => {
   test("redirects every path to the portfolio, keeping the path and the query", async ({ www, site }) => {
     await redirectsOnce(www, WWW, "/", `${SITE}/`, site);
-    const response = await www.get("/notes?from=www");
+    const response = await www.get("/llms.txt?from=www");
     expect(response.status()).toBe(308);
-    expect(response.headers().location).toBe(`${SITE}/notes?from=www`);
+    expect(response.headers().location).toBe(`${SITE}/llms.txt?from=www`);
   });
+
+  // The blog's pages, asked for on www, go straight to the blog: one redirect, not www to the portfolio and on.
+  for (const [path, to] of [
+    ["/notes", `${BLOG}/`],
+    [`/notes/${NOTE}`, `${BLOG}/${NOTE}`],
+    [`/notes/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
+    [`/md/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
+    ["/feed.xml", `${BLOG}/feed.xml`],
+    ["/studio/sign-in", `${BLOG}/studio/sign-in`],
+    ["/api/auth/get-session", `${BLOG}/api/auth/get-session`],
+    ["/blog/robots.txt", `${BLOG}/robots.txt`],
+  ]) {
+    test(`${path} redirects once, straight to the blog`, async ({ www, blog }) => {
+      await redirectsOnce(www, WWW, path, to, blog);
+    });
+  }
 
   test("lands on the portfolio in the browser", async ({ page }) => {
     await page.goto(`${WWW}/`);
@@ -143,11 +164,28 @@ test.describe("blog.jacked.dev, the blog", () => {
     [`/notes/${NOTE}`, `${BLOG}/${NOTE}`],
     [`/notes/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
     [`/md/${NOTE}.md`, `${BLOG}/${NOTE}.md`],
+    ["/blog/robots.txt", `${BLOG}/robots.txt`],
+    ["/blog/sitemap.xml", `${BLOG}/sitemap.xml`],
   ]) {
-    test(`${path} redirects once to the address without /notes`, async ({ blog }) => {
+    test(`${path} redirects once to its address at the top of the blog`, async ({ blog }) => {
       await redirectsOnce(blog, BLOG, path, to, blog);
     });
   }
+
+  test("still answers its robots.txt and sitemap at the top, from where they are built", async ({ blog }) => {
+    expect((await blog.get("/robots.txt")).status()).toBe(200);
+    expect((await blog.get("/sitemap.xml")).status()).toBe(200);
+  });
+});
+
+test("/md/ with anything but a Markdown file is not found, and is not sent to the blog", async ({ site, blog, www }) => {
+  for (const client of [site, blog]) {
+    const response = await client.get("/md/nothing-here");
+    expect(response.status()).toBe(404);
+    expect(response.headers().location).toBeUndefined();
+  }
+  // www sends every path to the portfolio, this one included.
+  expect((await www.get("/md/nothing-here")).headers().location).toBe(`${SITE}/md/nothing-here`);
 });
 
 test("a redirect's target is fixed at build time, whatever the request says about itself", async ({ playwright }) => {

@@ -22,23 +22,26 @@ const nextConfig: NextConfig = {
     return [{ source: "/(.*)", headers: securityHeaders({ production: process.env.NODE_ENV === "production" }) }];
   },
   async redirects() {
-    const toBlog = (source: string, path: string) => [
-      { source, has: on(SITE), destination: `${origins.blog}${path}`, permanent: true },
-      { source, has: on(BLOG), destination: `${origins.blog}${path}`, permanent: true },
-    ];
+    const WWW = `www.${SITE}`;
+    /** A permanent redirect to `path` on the blog, from each of the given hosts. */
+    const toBlog = (hosts: string[], source: string, path: string) =>
+      hosts.map((host) => ({ source, has: on(host), destination: `${origins.blog}${path}`, permanent: true }));
     return [
-      { source: "/:path*", has: on(`www.${SITE}`), destination: `${origins.site}/:path*`, permanent: true },
-      // The blog's addresses asked for under /notes, on either host. The Markdown rule comes before the
+      // The blog's addresses asked for under /notes, on any host. The Markdown rule comes before the
       // note rule, which would otherwise take "<address>.md" for an address.
-      ...toBlog("/notes", "/"),
-      ...toBlog("/notes/:file([^/]+\\.md)", "/:file"),
-      ...toBlog("/notes/:slug", "/:slug"),
-      ...toBlog("/md/:file", "/:file"),
-      { source: "/feed.xml", has: on(SITE), destination: `${origins.blog}/feed.xml`, permanent: true },
-      // The studio, its sign-in and its cookies live on the blog alone (ADR-004). A 308 keeps the method, and
-      // a sign-in posted here arrives at the blog from this origin, which the blog does not trust.
-      { source: "/studio/:path*", has: on(SITE), destination: `${origins.blog}/studio/:path*`, permanent: true },
-      { source: "/api/auth/:path*", has: on(SITE), destination: `${origins.blog}/api/auth/:path*`, permanent: true },
+      ...toBlog([SITE, WWW, BLOG], "/notes", "/"),
+      ...toBlog([SITE, WWW, BLOG], "/notes/:file([^/]+\\.md)", "/:file"),
+      ...toBlog([SITE, WWW, BLOG], "/notes/:slug", "/:slug"),
+      ...toBlog([SITE, WWW, BLOG], "/md/:file([^/]+\\.md)", "/:file"),
+      // Where the blog's robots.txt and sitemap are built; the blog answers them at its top (rewrites below).
+      ...toBlog([SITE, WWW, BLOG], "/blog/:file(robots\\.txt|sitemap\\.xml)", "/:file"),
+      // The feed, the studio, its sign-in and its cookies live on the blog alone (ADR-004). A 308 keeps the
+      // method; a sign-in posted from here reaches the blog as same-site, which its sign-in gate refuses.
+      ...toBlog([SITE, WWW], "/feed.xml", "/feed.xml"),
+      ...toBlog([SITE, WWW], "/studio/:path*", "/studio/:path*"),
+      ...toBlog([SITE, WWW], "/api/auth/:path*", "/api/auth/:path*"),
+      // Last, so the rules above take www straight to the blog in one step.
+      { source: "/:path*", has: on(WWW), destination: `${origins.site}/:path*`, permanent: true },
     ];
   },
   async rewrites() {
