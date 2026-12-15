@@ -420,11 +420,13 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Dependencies:** Task 15
 
 **Files likely touched:**
-- `scripts/db-app-role.sql`
+- `scripts/db-app-role.sql`, `scripts/db-app-role.ts`, `src/db/app-role.ts`, `src/db/app-role-check.ts`
 - `wrangler.jsonc` (the Hyperdrive ID, which is not a secret)
 - `docs/runbook.md`
 
 **Estimated scope:** Medium
+
+**Built ahead, before the accounts exist:** `scripts/db-app-role.sql` and `pnpm db:app-role --check`. Unit tests run the check on the in-memory Postgres, including roles given too much, and it passed against a local Postgres 16 set up like Neon's (a database owner with CREATEROLE). Postgres 16 refuses `NOSUPERUSER` and its kind from an owner who lacks those attributes, so the SQL leaves them at their defaults and the check reads them. Still to do on the accounts: run it on Neon, and hand the role's password to Hyperdrive.
 
 ## Task 17: Cloudflare resources, and the blog live at `blog.jacked.dev`
 

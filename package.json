@@ -18,6 +18,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:app-role": "tsx --env-file-if-exists=.env.local scripts/db-app-role.ts",
     "e2e:prepare": "tsx e2e/prepare.ts",
     "test:e2e": "playwright test",
     "studio:reset": "tsx --env-file-if-exists=.env.local scripts/studio-reset.ts",

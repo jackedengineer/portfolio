@@ -95,13 +95,19 @@ Not set up yet (task 16).
 
 ## The database role
 
-The site connects as a role that can read and write rows and cannot change tables. Hyperdrive pools in transaction mode and drops per-session settings, so limits the app would set on its connection are set on the role instead:
+The site connects as `jacked_app`, a role that can read and write rows and cannot change tables. Neon's own roles get broad rights, so this one is made with SQL: `scripts/db-app-role.sql`. Hyperdrive pools in transaction mode and drops per-session settings, so the 10-second statement limit is set on the role, not the connection.
 
-```sql
-alter role jacked_app set statement_timeout = '10s';
+Run it as the owner role, the one that applies the migrations, after the migrations:
+
+```bash
+DATABASE_URL="<owner connection string>" pnpm db:app-role --check
 ```
 
-Not set up yet: the role, its grants and the Hyperdrive configuration (task 16).
+It creates the role if it is missing and sets its grants exactly, taking back anything granted beyond them, so it is safe to run again. With `--check` it then gives the role a new password, connects as it, and prints a pass or fail line for each thing the role may and may not do; anything but a full pass exits with an error. The password is made on this machine and reaches Postgres only as a SCRAM verifier. It is never printed, and after a check it is forgotten: the role's working password is the one Hyperdrive holds (task 16).
+
+Every check runs in a transaction that is rolled back, so a role with too many rights still changes nothing.
+
+Not set up on Neon yet (task 16).
 
 ## Before the studio is used
 
