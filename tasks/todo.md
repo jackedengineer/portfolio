@@ -362,7 +362,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 ## Checkpoint: Module 2
 
 - [x] Code, security and accessibility reviews done, required findings fixed
-- [ ] Pull request opened, CI green
+- [x] Pull request opened, CI green ([#8](https://github.com/jackedengineer/portfolio/pull/8), [run](https://github.com/jackedengineer/portfolio/actions/runs/49654247431))
 
 **Review outcomes:**
 - **Code review** asked for changes. Fixed:

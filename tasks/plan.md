@@ -117,8 +117,8 @@ The studio plan's threat model still holds. This move adds:
 
 ### Checkpoint: Module 2
 
-- [ ] Every row of the spec's two address tables is a passing browser test on the Workers runtime
-- [ ] Code, security and accessibility reviews done, their findings fixed, pull request opened
+- [x] Every row of the spec's two address tables is a passing browser test on the Workers runtime
+- [x] Code, security and accessibility reviews done, their findings fixed, pull request opened (#8)
 
 ### Module 3: `go-live` (branch `feature/go-live`)
 
