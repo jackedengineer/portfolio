@@ -105,6 +105,19 @@ describe("smokeChecks", () => {
     expect(checks.find((check) => check.name === "a published note answers")?.detail).toBe("none published yet");
   });
 
+  it("fails a feed whose newest note is somewhere else, without asking that address for anything", async () => {
+    const elsewhere = "https://elsewhere.example/a-like-is-a-pull-request";
+    const answers = healthySite();
+    answers[`${origins.blog}/feed.xml`] = { ...answers[`${origins.blog}/feed.xml`], body: `<feed><entry><link href="${elsewhere}"/></entry></feed>` };
+    const asked: string[] = [];
+    const checks = await smokeChecks(origins, "blog", async (url) => {
+      asked.push(url);
+      return serve(answers)(url);
+    });
+    expect(failed(checks)).toEqual(["the newest note is on the blog"]);
+    expect(asked).not.toContain(elsewhere);
+  });
+
   it("asks only for what it reads: every request is to one of the site's own addresses", async () => {
     const asked: string[] = [];
     const answers = serve(healthySite());

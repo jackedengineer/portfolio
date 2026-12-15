@@ -75,9 +75,12 @@ async function blog({ blog }: Origins, get: Get, expect: Expect) {
   const newest = [...feed.body.matchAll(/<entry>[\s\S]*?<link[^>]*href="([^"]+)"/g)].map((match) => match[1])[0];
   if (newest === undefined) {
     expect("a published note answers", true, "none published yet");
+  } else if (!newest.startsWith(`${blog}/`)) {
+    // Not fetched: the test asks only the site's own addresses for anything.
+    expect("the newest note is on the blog", false, newest);
   } else {
     const note = await get(newest);
-    expect("the newest note answers on the blog", newest.startsWith(`${blog}/`) && note.status === 200, `${newest}: ${describe(note)}`);
+    expect("the newest note answers on the blog", note.status === 200, `${newest}: ${describe(note)}`);
     expect("its canonical address is its own", note.body.includes(`<link rel="canonical" href="${newest}"/>`), newest);
     const markdown = await get(`${newest}.md`);
     expect("its Markdown copy answers", markdown.status === 200 && /^text\/markdown\b/.test(markdown.headers["content-type"] ?? ""), describe(markdown));

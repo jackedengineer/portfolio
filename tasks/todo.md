@@ -426,7 +426,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
-**Built ahead, before the accounts exist:** `scripts/db-app-role.sql` and `pnpm db:app-role --check`. Unit tests run the check on the in-memory Postgres, including roles given too much, and it passed against a local Postgres 16 set up like Neon's (a database owner with CREATEROLE). Postgres 16 refuses `NOSUPERUSER` and its kind from an owner who lacks those attributes, so the SQL leaves them at their defaults and the check reads them. Still to do on the accounts: run it on Neon, and hand the role's password to Hyperdrive.
+**Built ahead, before the accounts exist:** `scripts/db-app-role.sql`, `pnpm db:app-role` (sets up the role, then checks the catalog as the owner) and `pnpm db:app-role --new-password` (also sets a password and tries what the role may do, as the role). The SQL switches off any attribute or membership the role was given and the owner can take back; anything else stops the run, and nothing is kept. Every deploy runs the same setup after its migrations. Unit tests run both checks on the in-memory Postgres, including roles given too much, and both passed against a local Postgres 16 set up like Neon's (a database owner with CREATEROLE). Still to do on the accounts: run it on Neon, and hand the role's password to Hyperdrive in the same run, since `--new-password` breaks a live site until then.
 
 ## Task 17: Cloudflare resources, and the blog live at `blog.jacked.dev`
 
@@ -486,8 +486,10 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - A database whose first migration fails stops the script at that step: Postgres's reason is printed, and the build is untouched.
 - A dry run on an empty database migrates, builds, and has Wrangler check both Workers (2.15 MiB and 0.30 MiB compressed).
 - A real run refuses while the Wrangler configs hold placeholder IDs, naming each one.
+- It refuses to run beside `.env.local`, which the adapter would build into the Worker; from a clean state the built Worker holds no settings at all, and the build no longer needs the database address.
+- A dry run refuses a database on another machine unless told otherwise.
 
-CI on `main` no longer cancels a running workflow, so a deploy cannot be stopped midway. The secrets are named `CLOUDFLARE_API_TOKEN` and `DATABASE_OWNER_URL` (runbook, "Deploying"). Still to do on the accounts: the first deploy from CI, and a timed rollback.
+After the security review: the database address stays in the deploy script and the token goes only to Wrangler and the adapter; the site's role is set up after every migration; the smoke test retries once; and the job runs in a GitHub environment, `production`, that only `main` may deploy to. CI on `main` no longer cancels a running workflow, so a deploy cannot be stopped midway. The secrets are named `CLOUDFLARE_API_TOKEN` and `DATABASE_OWNER_URL` and live on that environment (runbook, "Deploying"). Still to do on the accounts: the environment and its secrets, the first deploy from CI, and a timed rollback.
 
 ## Task 19: Move `jacked.dev` and `www.jacked.dev`
 

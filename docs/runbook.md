@@ -97,17 +97,29 @@ Not set up yet (task 16).
 
 The site connects as `jacked_app`, a role that can read and write rows and cannot change tables. Neon's own roles get broad rights, so this one is made with SQL: `scripts/db-app-role.sql`. Hyperdrive pools in transaction mode and drops per-session settings, so the 10-second statement limit is set on the role, not the connection.
 
-Run it as the owner role, the one that applies the migrations, after the migrations:
+Every deploy sets the role up after its migrations, so new tables get their grants and anything the role changed about itself is put back. To do it by hand, run it as the owner role, the one that applies the migrations:
 
 ```bash
-DATABASE_URL="<owner connection string>" pnpm db:app-role --check
+DATABASE_URL="<owner connection string>" pnpm db:app-role
 ```
 
-It creates the role if it is missing and sets its grants exactly, taking back anything granted beyond them, so it is safe to run again. With `--check` it then gives the role a new password, connects as it, and prints a pass or fail line for each thing the role may and may not do; anything but a full pass exits with an error. The password is made on this machine and reaches Postgres only as a SCRAM verifier. It is never printed, and after a check it is forgotten: the role's working password is the one Hyperdrive holds (task 16).
+It creates the role if it is missing and sets its attributes, membership, settings and grants exactly, taking back anything given beyond them, all in one transaction. It then reads from the catalog what the role holds and prints a pass or fail line for each check; anything but a full pass exits with an error. It is safe to run again and changes no password.
 
-Every check runs in a transaction that is rolled back, so a role with too many rights still changes nothing.
+If it stops with "permission denied", the role was given something only a superuser can take back, such as a membership granted by Neon's own admin role. Nothing the run did is kept. Take the extra right back in Neon's SQL editor, then run it again.
+
+To change the role's password:
+
+```bash
+DATABASE_URL="<owner connection string>" pnpm db:app-role --new-password
+```
+
+This does the same, then gives the role a new password, connects as it, and tries what it may and may not do (every attempt is rolled back). The password is made on this machine and reaches Postgres only as a SCRAM verifier. It is never printed.
+
+**`--new-password` breaks a live site** until the Hyperdrive step exists (task 16): the old password stops working and nothing else can be given the new one. Before launch nothing uses the role, so it is safe.
 
 Not set up on Neon yet (task 16).
+
+For the owner's connection string, use `sslmode=verify-full`, so the connection checks Neon's certificate as well as encrypting. Neon's IP Allow can also limit the owner role to GitHub's runners and your own address; that is the owner's call, since GitHub's runner addresses change.
 
 ## Before the studio is used
 
@@ -148,21 +160,34 @@ The browser tests run it against the local build (`e2e/smoke.spec.ts`), so a smo
 
 Every push to `main` deploys, once the checks and browser tests in the same run have passed (`.github/workflows/ci.yml`, job `deploy`). One deploy runs at a time, and a deploy that has started is never cancelled; a newer push waits for it. The job runs `pnpm cf:deploy`, which:
 
-1. Refuses if a Wrangler config still has a placeholder ID or no `account_id`.
-2. Applies the migrations as the owner role. If one fails, nothing is deployed. Migrations only add, so the Workers already live keep working against the newer schema.
-3. Builds.
-4. Deploys the drawing Worker, because the site's Worker binds to it.
-5. Deploys the site's Worker through the adapter, which first fills the remote cache: the tag table in D1 and the prebuilt pages in R2.
-6. Runs the smoke test on each address in `SMOKE_ADDRESSES`. Until `jacked.dev` moves to the Worker (task 19), that is the blog alone.
+1. Refuses if any `.env` file other than `.env.example` is in the project. The adapter builds every one into the Worker, and a developer's `.env.local` holds the owner's database address and the sign-in secrets.
+2. Refuses if a Wrangler config still has a placeholder ID or no `account_id`.
+3. Applies the migrations as the owner role. If one fails, nothing is deployed. Migrations only add (`src/db/migrations.test.ts` fails on any that drops, renames, narrows or removes), so the Workers already live keep working against the newer schema.
+4. Sets up the site's database role ("The database role" above) and fails unless every check passes.
+5. Builds. The build gets neither secret.
+6. Checks the build put no setting into the Worker other than `NEXT_PUBLIC_*` ones.
+7. Deploys the drawing Worker, because the site's Worker binds to it.
+8. Deploys the site's Worker through the adapter, which first fills the remote cache: the tag table in D1 and the prebuilt pages in R2.
+9. Runs the smoke test on each address in `SMOKE_ADDRESSES`, and once more after 15 seconds if it fails. Until `jacked.dev` moves to the Worker (task 19), that is the blog alone.
 
-`pnpm cf:deploy --dry-run` does the same up to Wrangler, which checks both Workers without uploading them, and skips the smoke test. It still applies the migrations to whatever `DATABASE_URL` points at, so point it at a local database.
+The database address stays inside the deploy script, and the Cloudflare token goes only to Wrangler and the adapter. Neither is passed to the build or the smoke test.
 
-GitHub needs two Actions secrets, which the owner adds in the repository's settings (Settings → Secrets and variables → Actions):
+**A failed smoke test leaves the new version live.** The job fails and says so; roll back by hand ("Rolling back" below). The job is limited to 30 minutes.
+
+`pnpm cf:deploy --dry-run` does steps 1 to 6, has Wrangler check both Workers without uploading them, and skips the smoke test. It still migrates and sets up the role on whatever `DATABASE_URL` points at, so it refuses a database on another machine unless `--allow-remote-database` is given. Run it from a clean clone, or with `.env.local` moved out of the project.
+
+### GitHub settings
+
+The owner sets these once, in the repository's settings:
+
+1. **Environments → New environment → `production`.** Under "Deployment branches and tags", choose "Selected branches and tags" and add `main`. The deploy job runs in this environment.
+2. In that environment, add the two **environment secrets** below. Environment secrets reach only jobs running in it, so a branch or pull request that edits the workflow cannot read them. Do not also add them as repository secrets.
+3. **Branches → Add branch ruleset** for `main`: require a pull request and the `check` job to pass, and block force pushes. Without it, anyone who can push to `main` can change what the deploy runs.
 
 | Secret | What it is |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | The CI token: deploy rights on the two Workers and the cache, nothing on DNS (task 18) |
-| `DATABASE_OWNER_URL` | Neon's connection string for the owner role, used only to apply migrations |
+| `DATABASE_OWNER_URL` | Neon's connection string for the owner role, with `sslmode=verify-full`. Used to apply migrations and set up the site's role |
 
 ## First deploy
 
@@ -171,7 +196,7 @@ Not done yet (task 17). Nothing exists on Cloudflare before it, so the resources
 1. Create the R2 bucket `jacked-cache` and the D1 database `jacked-tags`, and put the D1 ID and the account ID in `wrangler.jsonc` (and the account ID in `workers/render/wrangler.jsonc`). Neither is a secret.
 2. Create the Hyperdrive configuration and put its ID in `wrangler.jsonc` (task 16).
 3. Set the site Worker's secrets: `BETTER_AUTH_SECRET`, and `STUDIO_SETUP_TOKEN` until the passkey is enrolled (task 20).
-4. Run `pnpm cf:deploy` with `SMOKE_ADDRESSES=https://blog.jacked.dev`, then attach `blog.jacked.dev` to the Worker as a Custom Domain, and run the smoke test again.
+4. From a clean clone (no `.env.local`; the deploy refuses otherwise), run `pnpm cf:deploy` with `SMOKE_ADDRESSES=https://blog.jacked.dev`, then attach `blog.jacked.dev` to the Worker as a Custom Domain, and run the smoke test again.
 
 ## Rolling back
 

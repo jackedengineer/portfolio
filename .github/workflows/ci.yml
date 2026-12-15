@@ -98,6 +98,11 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The two secrets live on this environment, which only main may deploy to (docs/runbook.md, "Deploying"),
+    # so a branch or pull request that edits this file cannot read them.
+    environment:
+      name: production
+      url: https://blog.jacked.dev
     # One deploy at a time; one that has started is never cancelled, and a newer one waits for it.
     concurrency:
       group: deploy-production
@@ -126,8 +131,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Migrations, build, the drawing Worker, the site's Worker, then the smoke test. A failing migration
-      # stops it before anything is deployed.
+      # Migrations, the database role, the build, the drawing Worker, the site's Worker, then the smoke test.
+      # A failing step stops it, and nothing after it runs (scripts/deploy.ts).
       - name: Deploy
         run: pnpm cf:deploy
         env:
