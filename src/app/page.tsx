@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const notes = await publishedNotes();
+  const lifts = site.lifts.filter((lift) => lift.kg !== null);
   const latest = notes.slice(0, 4);
   const noteSlugs = new Set(notes.map((n) => n.slug));
 
@@ -104,28 +105,30 @@ export default async function HomePage() {
               There are two logbooks. One is for the gym and one is for the work, and the method is the same in both:
               show up, add a little weight, write it down. The second one is this site.
             </p>
-            <table className="max-w-[440px] min-w-0 flex-[1_1_320px] border-[length:var(--rule-heavy)] border-ink bg-paper">
-              <thead>
-                <tr className="label border-b-[length:var(--rule-heavy)] border-ink">
-                  <th scope="col" className="px-4 py-2.5 text-left font-normal">
-                    Lift
-                  </th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-normal">
-                    Best, kg
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {site.lifts.map((lift) => (
-                  <tr key={lift.name} className="border-b-[length:var(--rule-light)] border-ink last:border-b-0">
-                    <th scope="row" className="px-4 py-2.5 text-left font-bold">
-                      {lift.name}
+            {lifts.length > 0 && (
+              <table className="max-w-[440px] min-w-0 flex-[1_1_320px] border-[length:var(--rule-heavy)] border-ink bg-paper">
+                <thead>
+                  <tr className="label border-b-[length:var(--rule-heavy)] border-ink">
+                    <th scope="col" className="px-4 py-2.5 text-left font-normal">
+                      Lift
                     </th>
-                    <td className="hand pen px-4 py-2.5 text-right text-[30px] tabular-nums">{lift.kg ?? "[kg]"}</td>
+                    <th scope="col" className="px-4 py-2.5 text-right font-normal">
+                      Best, kg
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {lifts.map((lift) => (
+                    <tr key={lift.name} className="border-b-[length:var(--rule-light)] border-ink last:border-b-0">
+                      <th scope="row" className="px-4 py-2.5 text-left font-bold">
+                        {lift.name}
+                      </th>
+                      <td className="hand pen px-4 py-2.5 text-right text-[30px] tabular-nums">{lift.kg}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </section>
 
@@ -143,22 +146,18 @@ export default async function HomePage() {
             I&apos;m open to engineering roles. Tell me what you&apos;re building and where it is stuck.
           </p>
           <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
-            {site.email !== null ? (
+            {site.email !== null && (
               <a href={`mailto:${site.email}`} className="btn">
                 Email {site.email}
               </a>
-            ) : (
-              <span className="btn">Email [YOUR EMAIL]</span>
             )}
             <a href={site.github} className="link" rel="noopener noreferrer" target="_blank">
               GitHub ↗
             </a>
-            {site.resume !== null ? (
+            {site.resume !== null && (
               <a href={site.resume} className="link">
                 Résumé
               </a>
-            ) : (
-              <span className="link">Résumé [PDF]</span>
             )}
             <a href={addresses.feed} className="link">
               RSS

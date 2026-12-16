@@ -228,5 +228,5 @@ What must not change: the data model, the content and behaviour of every screen,
 
 ## Open questions
 
-1. The portfolio still shows `[YOUR EMAIL]`, `[PDF]` and `[kg]`. They need values before `jacked.dev` moves, or the owner decides to launch with them hidden.
+1. ~~The placeholders.~~ Settled: the owner gave the contact email, and the résumé link and the lifts table are left off the page until they have values.
 2. The wildcard record. Whoever runs the server it points to can get a certificate for any unnamed subdomain and, from there, set cookies for all of `jacked.dev`. The blog's cookies are host-only, so that cannot sign anyone in, but a planted cookie of the same name can sign the owner out or block a sign-in. The recommendation (security review of module 2) is to remove the wildcard, or point it at something the owner controls, and to add CAA records naming the certificate authorities Cloudflare uses. Either is a change to records this project did not create, so it waits for the owner.

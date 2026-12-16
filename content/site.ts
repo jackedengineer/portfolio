@@ -1,7 +1,6 @@
 /*
   Everything the site says about its owner lives in this file.
-  Values set to null are not filled in yet; the pages show a visible
-  placeholder for each one so nothing ships half-finished by accident.
+  A value set to null is left off the pages: no link, row or table for it.
 */
 
 import { addresses } from "../src/lib/addresses";
@@ -13,9 +12,9 @@ export const site = {
     "The logbook of a full-stack engineer: what I built, what was hard, and what I learned from it.",
   url: addresses.site,
   github: "https://github.com/jackedengineer",
-  email: null as string | null,
+  email: "trainwithchirag@gmail.com" as string | null,
   resume: null as string | null,
-  /* Best lifts in kilograms. Leave a value as null until you want it shown. */
+  /* Best lifts in kilograms. A lift set to null is not shown, and with none set neither is the table. */
   lifts: [
     { name: "Squat", kg: null as number | null },
     { name: "Bench", kg: null as number | null },
