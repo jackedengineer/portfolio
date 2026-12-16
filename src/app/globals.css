@@ -152,6 +152,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    /* A label too long for one line, like the email address on a phone, wraps centred. */
+    text-align: center;
     min-height: 56px;
     padding-inline: 28px;
     border-radius: 6px;
