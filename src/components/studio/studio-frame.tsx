@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { addresses } from "@/lib/addresses";
 import { site } from "@content/site";
 
 type Props = {
@@ -18,7 +19,7 @@ export function StudioFrame({ title, hideTitle, actions, children, narrow }: Pro
     <>
       <header className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-b-[length:var(--rule-heavy)] border-ink py-4">
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <Link href="/" className="font-black">
+          <Link href={addresses.home} className="font-black">
             {site.name}
           </Link>
           <span className="label label-lg">Studio</span>

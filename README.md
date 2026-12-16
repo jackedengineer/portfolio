@@ -53,13 +53,13 @@ pnpm db:seed
 
 ## The studio
 
-The studio at `/studio` is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in `.env.local`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN`. Each is a random value; this prints one:
+The studio at `/studio` on the blog's address (`blog.localhost:3000` locally, `blog.jacked.dev` live) is where notes are written and published. It is for one person, signed in with a passkey. It needs two more values in `.env.local`, `BETTER_AUTH_SECRET` and `STUDIO_SETUP_TOKEN`. Each is a random value; this prints one:
 
 ```bash
 openssl rand -hex 32
 ```
 
-To enrol your passkey, open `/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
+To enrol your passkey, open `http://blog.localhost:3000/studio/setup`, paste the setup token and follow the browser's prompt. That works once: when a passkey exists, the page closes. Then remove `STUDIO_SETUP_TOKEN` from the environment.
 
 After that, sign in at `/studio/sign-in`.
 
@@ -71,7 +71,7 @@ pnpm studio:reset
 
 It prints the exact command that does the reset, which names the database so it cannot hit the wrong one. After a reset, set a new `STUDIO_SETUP_TOKEN` on the host and enrol again at `/studio/setup`.
 
-A passkey is tied to the site's address. One made on `localhost` does not work on the live site, and the other way round.
+A passkey is tied to the blog's address. One made on `blog.localhost` does not work on the live site, and the other way round. The portfolio's `/studio` sends you to the blog's.
 
 ### Writing and publishing
 
@@ -96,9 +96,9 @@ pnpm cf:build
 pnpm cf:preview
 ```
 
-It serves the site at `http://localhost:8787`, reading its settings from `.env.local`. The site's address is fixed into the build, so to sign in to the studio there, set `NEXT_PUBLIC_SITE_URL=http://localhost:8787` in `.env.local` before `pnpm cf:build`.
+It serves the site at `http://localhost:8787`, reading its settings from `.env.local`. The site's two addresses are fixed into the build, so before `pnpm cf:build` set them to that port in `.env.local`: `NEXT_PUBLIC_SITE_URL=http://localhost:8787` and `NEXT_PUBLIC_BLOG_URL=http://blog.localhost:8787`.
 
-`pnpm build` alone makes the Next.js build. It reads no database, so it needs no settings.
+`pnpm build` alone makes the Next.js build. It reads no database; the only settings it needs are the two addresses, and it stops at once, naming the setting, if either is missing or wrong.
 
 ## Tests
 

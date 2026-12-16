@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { NoteRow } from "@/components/note-row";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { addresses } from "@/lib/addresses";
 import { publishedNotes } from "@/server/notes/public";
+import { site } from "@content/site";
 
 /*
   Drawn for each request from the cached notes (src/server/notes/public.ts), so nothing here reads the
@@ -15,7 +17,9 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Notes",
   description: "Every write-up in the log, newest first.",
-  alternates: { canonical: "/notes" },
+  // A page's alternates replace the layout's, so the feed is named again here.
+  alternates: { canonical: addresses.notes, types: { "application/atom+xml": addresses.feed } },
+  openGraph: { type: "website", siteName: site.name, url: addresses.notes },
 };
 
 export default async function NotesPage() {

@@ -5,6 +5,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { WorkLog } from "@/components/work-log";
+import { addresses } from "@/lib/addresses";
 import { publishedNotes } from "@/server/notes/public";
 import { projects, site } from "@content/site";
 
@@ -61,7 +62,7 @@ export default async function HomePage() {
             <Link href="#work" className="btn">
               See the work
             </Link>
-            <Link href="/notes" className="link">
+            <Link href={addresses.notes} className="link">
               Read the notes →
             </Link>
           </div>
@@ -78,7 +79,7 @@ export default async function HomePage() {
             title="Notes"
             aside="One write-up per build."
             action={
-              <Link href="/notes" className="link">
+              <Link href={addresses.notes} className="link">
                 All notes →
               </Link>
             }
@@ -159,7 +160,7 @@ export default async function HomePage() {
             ) : (
               <span className="link">Résumé [PDF]</span>
             )}
-            <a href="/feed.xml" className="link">
+            <a href={addresses.feed} className="link">
               RSS
             </a>
           </div>

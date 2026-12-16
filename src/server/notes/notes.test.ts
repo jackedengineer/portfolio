@@ -62,6 +62,10 @@ describe("the notes repository", async () => {
       expect((await createNote(db, { title: "Same title" })).slug).toBe("same-title-3");
     });
 
+    it("steps around an address the site uses for its own pages", async () => {
+      expect((await createNote(db, { title: "Studio" })).slug).toBe("studio-2");
+    });
+
     it("calls a note with no usable title untitled", async () => {
       expect((await createNote(db, {})).slug).toBe("untitled");
       expect((await createNote(db, { title: "!!!" })).slug).toBe("untitled-2");
@@ -351,6 +355,14 @@ describe("the notes repository", async () => {
       expect(await changeAddress(db, { id: missingId, slug: "anywhere" })).toEqual({ ok: false, reason: "not-found" });
     });
 
+    it("refuses an address the site uses for its own pages", async () => {
+      const note = await createNote(db, { title: "Somewhere" });
+      for (const slug of ["studio", "api", "notes", "md"]) {
+        expect(await changeAddress(db, { id: note.id, slug })).toEqual({ ok: false, reason: "reserved" });
+      }
+      expect((await getNote(db, note.id))?.slug).toBe("somewhere");
+    });
+
     it("lists no redirect to a note readers cannot see", async () => {
       const note = await writtenNote("Withdrawn");
       await publishNote(db, { id: note.id, baseVersion: 1 });
@@ -458,6 +470,13 @@ describe("the notes repository", async () => {
 
         expect(first).toMatchObject({ slug: "a-like" });
         expect(second).toMatchObject({ slug: "a-like-is-a-pull-request" });
+      });
+
+      it("steps around an address the site uses for its own pages", async () => {
+        const note = await createNote(db, {});
+        expect(await saveDraft(db, { id: note.id, baseVersion: 1, fields: fields({ title: "Notes" }) })).toMatchObject({
+          slug: "notes-2",
+        });
       });
 
       it("goes back to untitled when the title is emptied", async () => {

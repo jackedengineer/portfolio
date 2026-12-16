@@ -4,12 +4,14 @@
   placeholder for each one so nothing ships half-finished by accident.
 */
 
+import { addresses } from "../src/lib/addresses";
+
 export const site = {
   name: "jackedengineer",
   role: "Full-stack engineer",
   description:
     "The logbook of a full-stack engineer: what I built, what was hard, and what I learned from it.",
-  url: (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+  url: addresses.site,
   github: "https://github.com/jackedengineer",
   email: null as string | null,
   resume: null as string | null,

@@ -5,7 +5,7 @@ import { connect } from "@/db/connect";
 import { notes } from "@/db/schema";
 import { createNote, getNote } from "@/server/notes/notes";
 
-import { OWNER_STATE } from "./data";
+import { BLOG, OWNER_STATE } from "./data";
 
 const url = process.env.E2E_DATABASE_URL;
 if (!url) throw new Error("E2E_DATABASE_URL is not set");
@@ -26,7 +26,7 @@ test.describe("the editor", () => {
     const note = await createNote(db, {});
     await page.goto(`/studio/notes/${note.id}`);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-    await expect(page.getByText("/notes/untitled")).toBeVisible();
+    await expect(page.getByText(`${BLOG}/untitled`)).toBeVisible();
 
     await page.getByLabel("Title").fill("Typed in the editor");
     await page.getByLabel("Summary").fill("A summary typed in the editor.");
@@ -36,7 +36,7 @@ test.describe("the editor", () => {
 
     // "About a second": the save starts 0.8 s after the last key.
     await expect(page.getByText(/^Saved at \d/)).toBeVisible({ timeout: 3000 });
-    await expect(page.getByText("/notes/typed-in-the-editor")).toBeVisible();
+    await expect(page.getByText(`${BLOG}/typed-in-the-editor`)).toBeVisible();
     expect(await getNote(db, note.id)).toMatchObject({
       title: "Typed in the editor",
       summary: "A summary typed in the editor.",

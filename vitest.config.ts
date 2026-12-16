@@ -8,5 +8,9 @@ export default defineConfig({
       "@content": path.resolve(import.meta.dirname, "content"),
     },
   },
-  test: { include: ["src/**/*.test.{ts,tsx}"] },
+  test: {
+    include: ["src/**/*.test.{ts,tsx}"],
+    // The two origins the build would fix in place (src/lib/addresses.ts).
+    env: { NEXT_PUBLIC_SITE_URL: "http://localhost:3000", NEXT_PUBLIC_BLOG_URL: "http://blog.localhost:3000" },
+  },
 });

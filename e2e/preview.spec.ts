@@ -5,7 +5,7 @@ import { connect } from "@/db/connect";
 import { notes } from "@/db/schema";
 import { createNote, saveDraft } from "@/server/notes/notes";
 
-import { OWNER_STATE } from "./data";
+import { BLOG, OWNER_STATE } from "./data";
 
 const url = process.env.E2E_DATABASE_URL;
 if (!url) throw new Error("E2E_DATABASE_URL is not set");
@@ -22,7 +22,7 @@ test.describe("the preview", () => {
   test("shows a note exactly as the public page does", async ({ page, context }) => {
     const [sample] = await db.select({ id: notes.id }).from(notes).where(eq(notes.slug, SAMPLE));
     const reader = await context.newPage();
-    await reader.goto(`/notes/${SAMPLE}`);
+    await reader.goto(`${BLOG}/${SAMPLE}`);
     const published = await bodyHtml(reader);
     expect(published).toContain("note-tldr");
 
@@ -77,7 +77,8 @@ test.describe("the preview", () => {
 
     const opened = context.waitForEvent("page");
     await page.getByRole("region", { name: "Preview" }).getByRole("link", { name: "the notes" }).click();
-    await expect((await opened).url()).toMatch(/\/notes$/);
+    // "/notes" is the blog's old address for its list, so the new tab ends up there.
+    await expect(await opened).toHaveURL(`${BLOG}/`);
     await expect(page).toHaveURL(new RegExp(`/studio/notes/${note.id}$`));
   });
 
@@ -196,7 +197,7 @@ test.describe("margin notes on the public page", () => {
   // The switch is within a pixel or two of 1024, depending on how the screen rounds the sheet's border.
   test("sit beside the text from 1024 pixels up, and in the flow on a narrower screen", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
-    await page.goto(`/notes/${SAMPLE}`);
+    await page.goto(`${BLOG}/${SAMPLE}`);
     expect(await beside(page)).toBe(true);
 
     await page.setViewportSize({ width: 1000, height: 800 });

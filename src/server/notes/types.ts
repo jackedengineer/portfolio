@@ -159,9 +159,9 @@ export type UnpublishOutcome = { status: "unpublished" | "not-found" | Refused }
  * "taken" is an address another note has, or one that still leads to another
  * note. "left" is an address this note had while it had an entry number.
  */
-export type AddressResult = { ok: true; slug: string } | { ok: false; reason: "not-found" | "taken" | "left" };
+export type AddressResult = { ok: true; slug: string } | { ok: false; reason: "not-found" | "taken" | "left" | "reserved" };
 
-export type AddressOutcome = { status: "moved"; slug: string } | { status: "taken" | "left" | "not-found" | Refused };
+export type AddressOutcome = { status: "moved"; slug: string } | { status: "taken" | "left" | "reserved" | "not-found" | Refused };
 
 /** An address a published note used to have, and the one it has now. */
 export type Redirect = { from: string; to: string };

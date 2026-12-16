@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { addresses } from "@/lib/addresses";
+
+export const metadata: Metadata = { title: "Not found" };
 
 export default function NotFound() {
   return (
@@ -13,10 +17,10 @@ export default function NotFound() {
         </h1>
         <p className="t-lede max-w-[33em]">The address may be mistyped, or the entry may have moved.</p>
         <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
-          <Link href="/" className="btn">
+          <Link href={addresses.home} className="btn">
             Back to the first sheet
           </Link>
-          <Link href="/notes" className="link">
+          <Link href={addresses.notes} className="link">
             All notes →
           </Link>
         </div>

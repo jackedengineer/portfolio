@@ -2,6 +2,8 @@ import { gzipSync } from "node:zlib";
 
 import { expect, test } from "@playwright/test";
 
+import { BLOG, SITE } from "./data";
+
 /*
   Success criterion 12. The studio's editor is a large piece of script, and a
   careless import could put it, or anything else, on the pages readers load.
@@ -15,9 +17,10 @@ import { expect, test } from "@playwright/test";
   from these: each page may grow by 2 kB and no more.
 */
 const BEFORE_THE_STUDIO: Record<string, number> = {
-  "/": 139_100,
-  "/notes": 142_800,
-  "/notes/a-like-is-a-pull-request": 142_800,
+  [`${SITE}/`]: 139_100,
+  // These were /notes and /notes/<address> on one address, before the blog had its own (ADR-009).
+  [`${BLOG}/`]: 142_800,
+  [`${BLOG}/a-like-is-a-pull-request`]: 142_800,
 };
 const ALLOWED_GROWTH = 2_000;
 /** Class names the Markdown editor's script cannot do without. */

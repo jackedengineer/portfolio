@@ -1,10 +1,10 @@
-import { expect, request as playwrightRequest, test } from "@playwright/test";
 import { count } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
 import { notes } from "@/db/schema";
 
 import { DRAFT_TITLE, OWNER_STATE } from "./data";
+import { expect, test } from "./hosts";
 
 const url = process.env.E2E_DATABASE_URL;
 if (!url) throw new Error("E2E_DATABASE_URL is not set");
@@ -27,7 +27,7 @@ test.describe("the studio's list of notes", () => {
     await expect(published).toContainText("No. 003");
   });
 
-  test("New note starts a draft and opens it", async ({ page, baseURL }) => {
+  test("New note starts a draft and opens it", async ({ page, site, blog }) => {
     await page.goto("/studio");
     const before = await noteCount();
 
@@ -44,28 +44,28 @@ test.describe("the studio's list of notes", () => {
 
     /*
       The same action, with its real id, sent by someone with no session: to
-      the studio's own address and to pages outside the studio's guard. None
-      of them may create a note. Every action checks the session itself
-      (actions.test.ts), and this one sends a visitor with none to sign-in.
-
-      The empty storage state is deliberate. Without it this context is given
-      the owner's cookie from test.use above, and the replay is not signed out.
+      the studio's own address and to pages outside the studio's guard, on
+      both addresses. None of them may create a note. Every action checks the
+      session itself (actions.test.ts), and this one sends a visitor with none
+      to sign-in. The request clients carry no cookies.
     */
-    const anonymous = await playwrightRequest.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-    expect((await anonymous.storageState()).cookies).toEqual([]);
     const headers = {
       "next-action": action.headers()["next-action"],
       "content-type": action.headers()["content-type"] ?? "text/plain;charset=UTF-8",
       accept: "text/x-component",
     };
-    for (const path of ["/studio", "/studio/sign-in", "/"]) {
-      const response = await anonymous.post(path, { headers, data: action.postData() ?? "[]", maxRedirects: 0 });
+    for (const [client, path] of [
+      [blog, "/studio"],
+      [blog, "/studio/sign-in"],
+      [blog, "/"],
+      [site, "/"],
+    ] as const) {
+      const response = await client.post(path, { headers, data: action.postData() ?? "[]" });
       expect(response.headers()["x-action-redirect"] ?? "", path).not.toContain("/studio/notes/");
       expect(await response.text(), path).not.toContain("/studio/notes/");
     }
-    const refused = await anonymous.post("/studio", { headers, data: action.postData() ?? "[]", maxRedirects: 0 });
+    const refused = await blog.post("/studio", { headers, data: action.postData() ?? "[]" });
     expect(refused.headers()["x-action-redirect"]).toMatch(/^\/studio\/sign-in;/);
     expect(await noteCount()).toBe(before + 1);
-    await anonymous.dispose();
   });
 });

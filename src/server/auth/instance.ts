@@ -2,6 +2,7 @@ import "server-only";
 
 import { getDb } from "@/db/client";
 import { readAuthEnv } from "@/server/env";
+import { addresses } from "@/lib/addresses";
 import { onWorkers, perRequest } from "@/server/runtime";
 import { site } from "@content/site";
 
@@ -14,7 +15,7 @@ function build(): Auth {
   return createAuth(getDb(), {
     secret: env.BETTER_AUTH_SECRET,
     setupToken: env.STUDIO_SETUP_TOKEN,
-    siteUrl: site.url,
+    studioUrl: addresses.blog,
     siteName: site.name,
     /*
       Cloudflare only appends to an x-forwarded-for the caller sent, so there the caller chooses what comes first.

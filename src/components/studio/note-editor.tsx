@@ -83,6 +83,7 @@ const NOT_UNPUBLISHED: Record<Exclude<UnpublishOutcome["status"], "unpublished">
 const NOT_MOVED: Record<Exclude<AddressOutcome["status"], "moved">, string> = {
   taken: "Another note has that address, or used to. Choose a different one.",
   left: "This note used to be at that address, and browsers remember that it moved away. Choose a different one.",
+  reserved: "The site uses that address for one of its own pages. Choose a different one.",
   invalid: "An address needs at least one letter or digit.",
   "not-found": "This note is no longer there, so its address was not changed.",
   "signed-out": "You have been signed out, so the address was not changed. Sign in from another tab, then try again.",
@@ -321,7 +322,7 @@ export function NoteEditor({ note, drawn, projects, preview }: Props) {
     if (outcome.status !== "moved") return NOT_MOVED[outcome.status];
     store({ slug: outcome.slug, addressChosen: true });
     setDone(
-      `The address is now /notes/${outcome.slug}.${no === null ? "" : " The old address sends readers to the new one."}`,
+      `The address is now ${outcome.slug}.${no === null ? "" : " The old address sends readers to the new one."}`,
     );
     return null;
   }

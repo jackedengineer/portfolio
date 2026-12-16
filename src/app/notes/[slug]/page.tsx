@@ -5,6 +5,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { NoteActions } from "@/components/note-actions";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { addresses } from "@/lib/addresses";
 import { formatDate, noteNumber } from "@/lib/note-format";
 import { movedTo, publishedNote, publishedNotes, renderedNote } from "@/server/notes/public";
 import { site } from "@content/site";
@@ -20,17 +21,21 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const note = await publishedNote((await params).slug);
-  if (!note) return {};
-  const path = `/notes/${note.slug}`;
+  if (!note) return { title: "Not found" };
   return {
     title: note.title,
     description: note.summary,
-    alternates: { canonical: path, types: { "text/markdown": `${path}.md` } },
+    // A page's alternates replace the layout's, so the feed is named again here.
+    alternates: {
+      canonical: addresses.note(note.slug),
+      types: { "text/markdown": addresses.noteMarkdown(note.slug), "application/atom+xml": addresses.feed },
+    },
     openGraph: {
       type: "article",
+      siteName: site.name,
       title: note.title,
       description: note.summary,
-      url: path,
+      url: addresses.note(note.slug),
       publishedTime: note.publishedAt.toISOString(),
       modifiedTime: note.updatedAt.toISOString(),
     },
@@ -43,7 +48,7 @@ export default async function NotePage({ params }: Props) {
   if (!(await publishedNote(slug))) {
     // A note that was moved leaves its old address behind, pointing at the new one.
     const moved = await movedTo(slug);
-    if (moved) permanentRedirect(`/notes/${moved}`);
+    if (moved) permanentRedirect(addresses.note(moved));
     notFound();
   }
   const rendered = await renderedNote(slug);
@@ -51,7 +56,6 @@ export default async function NotePage({ params }: Props) {
   const { note, content, toc } = rendered;
 
   const older = (await publishedNotes()).find((other) => other.no < note.no);
-  const path = `/notes/${note.slug}`;
   const meta = [`No. ${noteNumber(note.no)}`, note.topic, note.project].filter(Boolean).join(" · ");
 
   const jsonLd = {
@@ -61,13 +65,13 @@ export default async function NotePage({ params }: Props) {
     description: note.summary,
     datePublished: note.publishedAt.toISOString(),
     dateModified: note.updatedAt.toISOString(),
-    url: `${site.url}${path}`,
+    url: addresses.note(note.slug),
     author: { "@type": "Person", name: site.name, url: site.url },
   };
 
   return (
     <>
-      <SiteHeader sheet={`note ${noteNumber(note.no)}`} current="notes" />
+      <SiteHeader sheet={`note ${noteNumber(note.no)}`} current="notes" within />
 
       <main className="pt-[clamp(32px,4.5vw,64px)] pb-[clamp(48px,6vw,88px)]">
         <article className="sheet flex flex-col gap-8">
@@ -95,14 +99,14 @@ export default async function NotePage({ params }: Props) {
                   ))}
                 </nav>
               )}
-              <NoteActions path={path} />
+              <NoteActions link={addresses.note(note.slug)} markdown={addresses.noteMarkdown(note.slug)} />
             </div>
           </header>
 
           <div className="note-body">{content}</div>
 
           <Link
-            href={older ? `/notes/${older.slug}` : "/notes"}
+            href={older ? addresses.note(older.slug) : addresses.notes}
             className="logrow flex max-w-[44rem] flex-wrap items-baseline gap-x-5 gap-y-1 border-y-[length:var(--rule-heavy)] border-ink px-3.5 py-4.5"
           >
             <span className="label label-lg">{older ? `Next · No. ${noteNumber(older.no)}` : "That was the first entry"}</span>

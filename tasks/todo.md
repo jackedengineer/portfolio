@@ -233,7 +233,7 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 - [x] Code and security reviews done, required findings fixed
 
 **Reviews:** the code review found two bugs, both fixed with a test that failed first. A live note could answer "not found" when it was published while its page was being drawn, because the drawing did its own read of the notes, and a cached read inside another skips the cache. The drawing now takes the note the page found. And the editor's preview was empty after Back. Also fixed: one read of the notes per request, a returning editor taking the note's current standing, Smart Placement, a drawing call that throws before it starts, and the preview script's exit code. The security review's medium finding (Hyperdrive's query cache) is a setting in task 16 and a live check in task 17. Deferred, with reasons in the pull request: sanitizing the drawn tree again in the site's Worker (needs a new dependency), and a list in the return-refresh code that grows by one entry per visit.
-- [ ] Pull request opened, CI green
+- [x] Pull request opened, CI green ([#7](https://github.com/jackedengineer/portfolio/pull/7))
 
 ---
 
@@ -244,12 +244,12 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 **Description:** Add `NEXT_PUBLIC_BLOG_URL`, and one module that builds every address: the portfolio's, the blog's, a note's, a note's Markdown copy. The studio refuses a note address that is the name of a top-level route.
 
 **Acceptance criteria:**
-- [ ] The address module gives the right answers for the local and the production origins (unit tests)
-- [ ] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
-- [ ] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
+- [x] The address module gives the right answers for the local and the production origins (unit tests)
+- [x] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
+- [x] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
 
 **Verification:**
-- [ ] Tests pass: `pnpm vitest run src/lib src/server`
+- [x] Tests pass: `pnpm vitest run src/lib src/server`
 
 **Dependencies:** Module 1
 
@@ -260,18 +260,20 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+**Result:** `src/lib/addresses.ts` builds every address from the two origins and has no dependencies, since public pages import it. `next.config.ts` checks both origins first, so `next build` and `next dev` stop with "NEXT_PUBLIC_BLOG_URL must be an origin such as https://example.com" or "… is not set" before anything else; the check lives beside the addresses rather than in `src/server/env.ts` because the browser needs the same values. `api`, `md`, `notes` and `studio` are reserved: a new note or a title that would take one steps to `-2`, moving a note to one is refused with its own message in the studio, and a sample file with such a name is refused. The test lists `src/app`'s folders, so a new route that could hide a note fails it.
+
 ## Task 11: Route by host
 
 **Description:** In `next.config.ts`, map each row of the spec's two address tables to a route with host-matching redirects and rewrites, including `www` to the portfolio. Each address gets its own `robots.txt` and `sitemap.xml`. Write ADR-009.
 
 **Acceptance criteria:**
-- [ ] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes
-- [ ] Each redirect is a single permanent redirect, and its target never depends on the request
-- [ ] No page or route reads the request's host
+- [x] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes (except the portfolio's `/studio…` and `/api/auth…` redirects: see the result)
+- [x] Each redirect is a single permanent redirect, and its target never depends on the request
+- [x] No page or route reads the request's host
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/addresses.spec.ts`
-- [ ] A test that fails if `src/app` reads the `host` header
+- [x] `pnpm test:e2e e2e/addresses.spec.ts`
+- [x] A test that fails if `src/app` reads the `host` header
 
 **Dependencies:** Task 10
 
@@ -283,17 +285,21 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+**Result:** 33 browser tests, one per row, all passing on the Workers runtime. A test sends forged `Host` and `X-Forwarded-*` headers and checks that the redirect target does not move. The host-read test scans all of `src/` (not only `src/app`) apart from `src/db`, and caught a planted read. Two things are left on purpose:
+- **The portfolio's `/studio…` and `/api/auth…` redirects come in task 14**, with the sign-in move. Until then the studio still answers on both addresses, so its tests keep passing.
+- **Eleven browser tests outside `addresses.spec.ts` fail**, because they still fetch notes at `/notes/...` on the portfolio, which now redirects. Tasks 12 and 13 move them to the blog's addresses.
+
 ## Task 12: Public pages link to the right address
 
 **Description:** The home page, notes list, note page, "not found" page, header, footer, note rows and work log take every address from the address module. A note's canonical address is on the blog. A moved note redirects to its new address on the blog. The public browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [ ] No file outside the address module writes a note's path (a test checks)
-- [ ] From the portfolio, every note link opens the note on the blog in one step
-- [ ] A moved note redirects once to its new address on the blog
+- [x] No file outside the address module writes a note's path (a test checks)
+- [x] From the portfolio, every note link opens the note on the blog in one step
+- [x] A moved note redirects once to its new address on the blog
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/public.spec.ts e2e/return.spec.ts e2e/a11y.spec.ts`
+- [x] `pnpm test:e2e e2e/public.spec.ts e2e/return.spec.ts e2e/a11y.spec.ts`
 
 **Dependencies:** Task 11
 
@@ -304,14 +310,16 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Large. The change in each file is a one-line swap to the address module.
 
+**Result:** every link, canonical address and Open Graph address on a public page comes from `src/lib/addresses.ts`. The header names its origins in full, because it is on both addresses and `/` on the blog is the notes list. "Copy link" copies the note's blog address instead of the window's. A unit test scans `src/` for note paths, the feed and `llms.txt` written outside the address module; it found twelve files before the change. Browser tests check every note link on the portfolio and that clicking one lands on the blog with no redirect in between. Links to the blog are full addresses, so the framework no longer prefetches them from the portfolio; that prefetch, answered with a redirect to another host, is what kept the home page's script-weight test from ever going idle.
+
 ## Task 13: Feed, Markdown copies, `llms.txt` and the studio's links
 
 **Description:** The feed, `llms.txt` and the Markdown copies use the blog's addresses, and the studio's "view" links and publish bar point at the note's address on the blog. The studio's browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [ ] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
-- [ ] `blog.jacked.dev/<address>.md` answers the Markdown copy
-- [ ] Every studio browser test passes at its new address
+- [x] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
+- [x] `blog.jacked.dev/<address>.md` answers the Markdown copy
+- [x] Every studio browser test passes at its new address (in task 14)
 
 **Verification:**
 - [ ] `pnpm test:e2e`
@@ -325,18 +333,20 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+**Result:** the feed, `llms.txt` (on both addresses), the Markdown copies and their moved-note redirects use the blog's addresses. The studio's "View on the site" link, the address line and the "address is now" message show the note's full blog address. The browser tests that read public pages ask each address on its own host; the studio tests still open the studio on the portfolio's address, and move with sign-in in task 14, so the third box is ticked there.
+
 ## Task 14: The studio and sign-in on the blog's address
 
 **Description:** The sign-in service's base address, trusted origin and passkey binding move to the blog. Its cookies stay host-only. Update ADR-004.
 
 **Acceptance criteria:**
-- [ ] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
-- [ ] After sign-in, requests to `localhost` carry no session cookie
-- [ ] A sign-in attempt from the portfolio's origin is refused
+- [x] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
+- [x] After sign-in, requests to `localhost` carry no session cookie
+- [x] A sign-in attempt from the portfolio's origin is refused
 
 **Verification:**
-- [ ] `pnpm test:e2e e2e/auth.setup.ts e2e/studio.spec.ts`
-- [ ] Tests pass: `pnpm vitest run src/server/auth`
+- [x] `pnpm test:e2e e2e/auth.setup.ts e2e/studio.spec.ts`
+- [x] Tests pass: `pnpm vitest run src/server/auth`
 
 **Dependencies:** Task 13
 
@@ -347,10 +357,29 @@ Every task also meets the standing bar: `pnpm check` passes, nothing else regres
 
 **Estimated scope:** Medium
 
+**Result:** the sign-in service's base address, trusted origin and passkey relying party are the blog's, and a unit test fails if the live service is built with the portfolio's. The portfolio's `/studio…` and `/api/auth…` (deferred from task 11) redirect to the blog with a 308. Browser tests check those redirects, that a sign-in posted from the portfolio's origin is refused with 403, that every cookie the studio sets belongs to `blog.localhost`, and that a visit to the portfolio goes without the session cookie. The browser tests now use the blog as their base address; requests made from the test runner name their host in a header, because Node cannot resolve `blog.localhost`, and carry the browser's blog cookies when they act as the owner. All 139 browser tests pass on the Workers runtime. The framework logs one `failed to get redirect response` during the test that replays an action signed out: the runbook explains it.
+
 ## Checkpoint: Module 2
 
-- [ ] Code, security and accessibility reviews done, required findings fixed
-- [ ] Pull request opened, CI green
+- [x] Code, security and accessibility reviews done, required findings fixed
+- [x] Pull request opened, CI green ([#8](https://github.com/jackedengineer/portfolio/pull/8), [run](https://github.com/jackedengineer/portfolio/actions/runs/49654247431))
+
+**Review outcomes:**
+- **Code review** asked for changes. Fixed:
+  - CI would have failed: `pnpm check` loads `next.config.ts`, which needs both addresses, and CI set them for one step only. Both are now set for the whole job, and `pnpm check` was run without the local env file to match.
+  - The Worker types file lacked `NEXT_PUBLIC_BLOG_URL`; regenerated.
+  - `www` took two redirects to reach a note; the blog's rules now cover `www` and run before its catch-all.
+  - The notes list and note pages dropped the feed link, because a page's alternate links replace the layout's.
+  - The reserved-name test missed route groups and root metadata images (`icon.tsx` answers at `/icon`); it now walks both and `public/`, and fails on a planted `icon.tsx`.
+  - `/md/<anything>` and `/blog/robots.txt` or `/blog/sitemap.xml` answered on the wrong host; the first now needs a `.md` file, and the second redirects to the blog's top.
+  - The address-writing scan missed `"/notes/" + slug`.
+- **Security review** found nothing critical, high or medium. Fixed:
+  - The two origins could share a host on another port or scheme, and `http:` was allowed for a public host. Both are refused now; `http:` stays allowed for `localhost` and its subdomains.
+  - The host-read scan now ignores case and catches `headers.host`, `Forwarded`, `X-Forwarded-Proto`, and the request's own URL used whole or as a base. It also scans `content/`.
+  - ADR-004 credited the trusted-origin list for refusing a sign-in from the portfolio; the sign-in gate does it.
+- **Left for the owner:** the wildcard DNS record (spec, open question 2).
+- **Deferred:** a catch-all redirect for unknown hosts. Custom Domains already limit the Worker to its three hosts, and the rule could change how the adapter's own revalidation requests are routed, which can only be seen on Cloudflare.
+- **Accessibility review** found no axe violations. Fixed: a long new address overflowed the studio's notice at 320 px; the "not found" page had no title of its own; a note page marked the Notes tab as the current page rather than the current section; the studio's brand link went to the blog instead of the portfolio; the address-change announcement read the full address.
 
 ---
 

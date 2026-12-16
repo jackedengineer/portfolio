@@ -12,7 +12,7 @@ describe("sign-in wiring", async () => {
   beforeEach(() => emptyTables(db));
 
   const auth = createAuth(db, testAuthSettings);
-  const get = (path: string) => auth.handler(new Request(`${testAuthSettings.siteUrl}/api/auth${path}`));
+  const get = (path: string) => auth.handler(new Request(`${testAuthSettings.studioUrl}/api/auth${path}`));
 
   it("has the tables the sign-in library needs", async () => {
     const result = await db.execute(sql`select tablename from pg_tables where schemaname = 'public' order by tablename`);
@@ -31,7 +31,7 @@ describe("sign-in wiring", async () => {
 
   it("ignores a session cookie it did not issue", async () => {
     const response = await auth.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth/get-session`, {
+      new Request(`${testAuthSettings.studioUrl}/api/auth/get-session`, {
         headers: { cookie: "studio.session_token=forged.signature" },
       }),
     );
@@ -40,9 +40,9 @@ describe("sign-in wiring", async () => {
 
   it("offers no way to sign up with an email and a password", async () => {
     const response = await auth.handler(
-      new Request(`${testAuthSettings.siteUrl}/api/auth/sign-up/email`, {
+      new Request(`${testAuthSettings.studioUrl}/api/auth/sign-up/email`, {
         method: "POST",
-        headers: { "content-type": "application/json", origin: testAuthSettings.siteUrl },
+        headers: { "content-type": "application/json", origin: testAuthSettings.studioUrl },
         body: JSON.stringify({ email: "intruder@example.com", password: "correct horse battery staple", name: "Intruder" }),
       }),
     );

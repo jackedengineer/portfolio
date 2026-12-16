@@ -1,3 +1,4 @@
+import { addresses } from "@/lib/addresses";
 import { publishedNotes } from "@/server/notes/public";
 import { site } from "@content/site";
 
@@ -17,7 +18,7 @@ export async function GET() {
   const updated = notes.reduce((latest, n) => (n.updatedAt > latest ? n.updatedAt : latest), new Date(0));
   const entries = notes
     .map((note) => {
-      const url = `${site.url}/notes/${note.slug}`;
+      const url = addresses.note(note.slug);
       return `  <entry>
     <title>${escapeXml(note.title)}</title>
     <link href="${escapeXml(url)}"/>
@@ -33,9 +34,9 @@ export async function GET() {
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>${escapeXml(site.name)}</title>
   <subtitle>${escapeXml(site.description)}</subtitle>
-  <link href="${escapeXml(site.url)}/feed.xml" rel="self"/>
-  <link href="${escapeXml(site.url)}/"/>
-  <id>${escapeXml(site.url)}/</id>
+  <link href="${escapeXml(addresses.feed)}" rel="self"/>
+  <link href="${escapeXml(addresses.notes)}"/>
+  <id>${escapeXml(addresses.notes)}</id>
   <updated>${updated.toISOString()}</updated>
   <author><name>${escapeXml(site.name)}</name></author>
 ${entries}

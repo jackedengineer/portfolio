@@ -14,8 +14,11 @@ export type AuthSettings = {
   secret: string;
   /** Lets the owner enrol the first passkey. From STUDIO_SETUP_TOKEN; unset once enrolled. */
   setupToken: string | undefined;
-  /** The site's public address. Passkeys are bound to its host. */
-  siteUrl: string;
+  /**
+   * The studio's origin: the blog's address. The service trusts requests from it alone, the passkey is bound
+   * to its host, and the session cookie is kept for that host only (it is set with no Domain).
+   */
+  studioUrl: string;
   siteName: string;
   /**
    * The one request header that holds the caller's address, for the rate limits. It must be one the host sets
@@ -59,14 +62,14 @@ function logLibrary(level: string, message: string): void {
   https://www.better-auth.com/docs/plugins/passkey
 */
 export function createAuth(db: Database, settings: AuthSettings) {
-  const site = new URL(settings.siteUrl);
-  const secure = site.protocol === "https:";
+  const studio = new URL(settings.studioUrl);
+  const secure = studio.protocol === "https:";
   return betterAuth({
     appName: settings.siteName,
-    baseURL: site.origin,
+    baseURL: studio.origin,
     basePath: "/api/auth",
     secret: settings.secret,
-    trustedOrigins: [site.origin],
+    trustedOrigins: [studio.origin],
     logger: { disableColors: true, log: logLibrary },
     database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
     session: {
@@ -100,9 +103,9 @@ export function createAuth(db: Database, settings: AuthSettings) {
     plugins: [
       enrolmentPlugin({ db, setupToken: settings.setupToken, secure }),
       passkey({
-        rpID: site.hostname,
+        rpID: studio.hostname,
         rpName: settings.siteName,
-        origin: site.origin,
+        origin: studio.origin,
         // The device must hold the passkey itself and must check who is using it (fingerprint, face or PIN).
         // Without the first, a passkey could be enrolled that can never sign in, with enrolment then closed.
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -111,7 +114,7 @@ export function createAuth(db: Database, settings: AuthSettings) {
           // ticket checked by the enrolment plugin, which runs before this.
           requireSession: false,
           resolveUser: async () => {
-            const owner = await findOrCreateOwner(db, { email: `owner@${site.hostname}`, name: settings.siteName });
+            const owner = await findOrCreateOwner(db, { email: `owner@${studio.hostname}`, name: settings.siteName });
             return { id: owner.id, name: settings.siteName, displayName: settings.siteName };
           },
         },

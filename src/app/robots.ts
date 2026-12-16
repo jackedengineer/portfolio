@@ -1,11 +1,14 @@
 import type { MetadataRoute } from "next";
 
-import { site } from "@content/site";
+import { addresses } from "@/lib/addresses";
 
-/* The public site is open to every crawler, search and AI alike. The studio and the sign-in endpoints are not. */
+/*
+  The portfolio's robots.txt, open to every crawler. The studio and sign-in live on the blog, which has its
+  own (src/app/blog/robots.txt); they are listed here too in case a crawler follows the redirect.
+*/
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [{ userAgent: "*", allow: "/", disallow: ["/studio", "/api/"] }],
-    sitemap: `${site.url}/sitemap.xml`,
+    sitemap: `${addresses.site}/sitemap.xml`,
   };
 }
