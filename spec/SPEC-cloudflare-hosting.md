@@ -228,5 +228,5 @@ What must not change: the data model, the content and behaviour of every screen,
 
 ## Open questions
 
-1. The portfolio still shows `[YOUR EMAIL]`, `[PDF]` and `[kg]`. They need values before `jacked.dev` moves, or the owner decides to launch with them hidden.
+1. ~~The placeholders.~~ Settled: the owner gave the contact email, and the résumé link and the lifts table are left off the page until they have values (branch `content/contact-details`).
 2. ~~The wildcard record.~~ Settled: the owner had the wildcard CNAME (`*.jacked.dev` to a Railway app) removed on 2026-12-16; a copy of the record was kept to put it back if needed. Whoever ran the server it pointed to could get a certificate for any unnamed subdomain and plant cookies for all of `jacked.dev`. The zone has no CAA records, so nothing restricts which authority issues its certificates and none blocks Cloudflare's; adding CAA records that name Cloudflare's authorities would narrow that, and is left to the owner.
