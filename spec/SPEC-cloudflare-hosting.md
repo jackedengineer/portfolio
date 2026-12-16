@@ -134,8 +134,8 @@ Two earlier versions of this section did not survive. The approved one had the d
 ### Domain
 
 - `jacked.dev`, `blog.jacked.dev` and `www.jacked.dev` become Custom Domains of the Worker on the Cloudflare zone. Cloudflare then owns their DNS records and certificates.
-- `blog.jacked.dev` has no record of its own today. A wildcard CNAME sends every unnamed subdomain of `jacked.dev` to a Railway app (`153.52.255.88`), which has no certificate for them. The Custom Domain adds a record for `blog` alone, which takes precedence; the wildcard stays unless the owner decides otherwise (open question 2).
-- `jacked.dev` and `www.jacked.dev` have A records to Vercel today (`76.76.21.21` and `216.198.79.1`), and each redirects to the other in a loop. They are replaced at cut-over, which also ends the loop.
+- `blog.jacked.dev` has no record of its own, and since the owner had the wildcard removed (open question 2) it does not resolve until the Custom Domain adds its record.
+- `jacked.dev` has two A records to Vercel (`76.76.21.21` and `216.198.79.1`), and `www.jacked.dev` is a CNAME to `hashnode.network`, which Vercel also serves. Each redirects to the other in a loop. Both are replaced at cut-over, which also ends the loop.
 - No other record on the zone changes. The Vercel project is left as it is; the owner can delete it.
 - "Always Use HTTPS" is on for the zone, so `http://` redirects once to `https://`.
 - The passkey is enrolled at `blog.jacked.dev`.
@@ -229,4 +229,4 @@ What must not change: the data model, the content and behaviour of every screen,
 ## Open questions
 
 1. The portfolio still shows `[YOUR EMAIL]`, `[PDF]` and `[kg]`. They need values before `jacked.dev` moves, or the owner decides to launch with them hidden.
-2. The wildcard record. Whoever runs the server it points to can get a certificate for any unnamed subdomain and, from there, set cookies for all of `jacked.dev`. The blog's cookies are host-only, so that cannot sign anyone in, but a planted cookie of the same name can sign the owner out or block a sign-in. The recommendation (security review of module 2) is to remove the wildcard, or point it at something the owner controls, and to add CAA records naming the certificate authorities Cloudflare uses. Either is a change to records this project did not create, so it waits for the owner.
+2. ~~The wildcard record.~~ Settled: the owner had the wildcard CNAME (`*.jacked.dev` to a Railway app) removed on 2026-12-16; a copy of the record was kept to put it back if needed. Whoever ran the server it pointed to could get a certificate for any unnamed subdomain and plant cookies for all of `jacked.dev`. The zone has no CAA records, so nothing restricts which authority issues its certificates and none blocks Cloudflare's; adding CAA records that name Cloudflare's authorities would narrow that, and is left to the owner.
