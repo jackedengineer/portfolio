@@ -1,177 +1,148 @@
-# Implementation plan: Studio V1
+# Implementation plan: Cloudflare hosting at two addresses
 
-Source spec: `spec/SPEC-studio.md` (approved 2026-11-26)
+Source spec: `spec/SPEC-cloudflare-hosting.md` (approved 2026-12-15)
 
-Status: approved on 2026-12-11
+Status: approved 2026-12-15
 
-Tasks are in `tasks/todo.md`.
+Tasks are in `tasks/todo.md`. The finished studio plan is in `tasks/archive/`.
 
 ## Overview
 
-The site moves from Markdown files to a Postgres database, gains passkey sign-in for one owner, and gets a studio at `/studio` for writing, versioning and publishing notes. The work is 30 tasks in four modules. Each module is built on its own branch, reviewed, and opened as one pull request.
+The site moves from Node.js to Cloudflare Workers, its database moves to Neon in Singapore, and it splits into two addresses: the portfolio at `jacked.dev` and the blog and studio at `blog.jacked.dev`. The work is 20 tasks in three modules, each built on its own branch, reviewed, and opened as one pull request. The third module is mostly setting up accounts and moving the domain, and needs the owner at four points.
+
+| Module | Branch | Delivers | Tasks |
+| --- | --- | --- | --- |
+| `cf-runtime` | `feature/cf-runtime` | The app runs on the Workers runtime locally, at one address, with every browser test passing there | 1–9 |
+| `two-addresses` | `feature/two-addresses` | Portfolio and blog at their own addresses, from one Worker | 10–14 |
+| `go-live` | `feature/go-live` | Neon, Cloudflare, deploys from CI, the domain moved, the owner's passkey | 15–20 |
+
+Build order: `cf-runtime` → `two-addresses` → `go-live`. The runtime comes first because it holds the unknowns; the addresses are plain routing on top of it.
 
 ## Versions this plan was checked against
 
-Read from `package.json`: Next.js 16.4.6, React 19.3.1, drizzle-orm 0.45.4, drizzle-kit 0.31.11, pg 8.23.1, better-auth 1.7.28 with `@better-auth/passkey` 1.7.28, Vitest 5.0.5.
+Read from `package.json` and the registry: Next.js 16.4.6, `@opennextjs/cloudflare` 1.21.0 (requires Next.js 16.4.5 or later), Wrangler 4.173.1, `pg` 8.23.1, better-auth 1.7.28.
 
-Facts confirmed in the packages' own documentation and type definitions before planning:
+Facts confirmed in the bundled Next.js documentation before planning:
 
-- `updateTag` refreshes a cache tag from a server action so the next request waits for fresh data. `cacheTag` needs `cacheComponents: true` in `next.config.ts`.
-- With Cache Components, the route segment settings `dynamic` and `revalidate` are removed, and `generateStaticParams` must return at least one address.
-- `export const instant = false` lets a segment wait on request data, which is what the signed-in studio needs.
-- The passkey plugin can enrol a passkey without a session: `registration.requireSession: false` with a `resolveUser` callback that receives a `context` string from the browser.
+- `unstable_cache` still exists in Next.js 16. Its page says `use cache` replaces it "for most use cases" and recommends Cache Components, which this move cannot use. The previous caching model is documented in `02-guides/caching-without-cache-components.md`.
+- The `revalidate`, `dynamic` and `dynamicParams` segment settings are removed only while Cache Components is on.
+- Rewrites and redirects can match on the request's host with `has: [{ type: "host", value }]`. `beforeFiles` rewrites run before the app's own routes, `afterFiles` rewrites after its pages and before its dynamic routes.
+
+Facts from the trial build (spec, "What a trial build showed") and from the adapter's documentation:
+
+- A Worker must open its database connection inside the request. The adapter's documentation recommends Hyperdrive and a client per request.
+- The adapter's caching for tags needs an R2 bucket, a D1 database and a Durable Object queue.
 
 Every other library pattern is checked against its documentation in the task that first uses it, and the code links to the page.
 
 ## Architecture decisions
 
-1. **One database type for both drivers.** Every data function takes a `Database` handle as its first argument. Production passes a `pg` pool, tests pass in-memory PGlite. Nothing else imports a driver.
-2. **Working copy plus frozen revisions.** A note row holds the text being edited. A revision row is a frozen copy. A note is published when it points at a revision, so there is no status column to keep in step. The alternative, storing every autosave as a revision, was rejected because one writing session would add hundreds of rows.
-3. **Entry numbers are assigned inside the publish transaction**, guarded by a unique constraint. Unpublishing keeps the number.
-4. **A published note's address is not part of the working copy.** It changes through its own action, which writes a redirect in the same transaction.
-5. **One cache tag, `notes`, for all public reads.** Every action that changes what readers see calls `updateTag("notes")`. With a few dozen notes, finer tags would add risk and save nothing.
-6. **The studio is never cached.** Its segment sets `instant = false`. One function, `requireOwner()`, checks the session, and every studio page and server action calls it.
-7. **Enrolment is a rule, tested apart from the page.** The rule takes the configured token, the submitted token and the number of passkeys, and answers yes or no.
-8. **The preview is the public renderer.** A server action runs `renderMarkdown` on the working text and returns the result. If server actions cannot return rendered elements well enough, the fallback is a preview page in a frame.
-9. **Autosave is a small state machine in the browser** with the states saved, dirty, saving, conflict and failed. The server accepts a save only if the note's version still matches the one the browser started from.
-10. **Each decision is written down when it is built**, in `docs/decisions/`: the driver and ORM (task 1), the revision model (task 2), tag caching (task 5), passkey-only sign-in (task 10).
+1. **One Worker for both addresses.** Both share one cache, so a publish refreshes the portfolio's latest notes and the blog together. Two Workers would need two caches kept in step.
+2. **The host picks the route in `next.config.ts`; pages never read the host.** Middleware could route too, but the adapter calls its support for `proxy.ts` experimental, and a page that reads the host cannot be cached.
+3. **Notes sit at the top of `blog.jacked.dev`.** `blog.jacked.dev/notes/<address>` would repeat itself. The price is that a note cannot take the name of a route, which a test enforces.
+4. **The build is hermetic.** It reads no database and draws no Markdown, so CI's build needs no database credentials and a deploy never depends on the database being up. Pages are drawn per request from cached data. This costs a few milliseconds of CPU per page view, and leaves one cache to refresh on publish instead of two.
+5. **Markdown is drawn in its own Worker, and the caller keeps the time.** A Worker's clock stands still while its code runs, so the drawing cannot time itself. The site's Worker waits on a service binding with a timer, and the drawing Worker's CPU limit ends a runaway drawing afterwards.
+6. **The renderer splits in two:** Markdown to a tree (the drawing Worker, and tests in process) and tree to page (the site's Worker). The tree is plain data, so it crosses the binding and the cache unchanged.
+7. **One module builds every address.** Links, canonical addresses, feed and sitemap entries and redirects all call it, so moving an address later is one change.
+8. **Least privilege throughout.** The site's database role writes rows only. The CI token deploys only. Secrets go from the tool that makes them straight into the one that stores them.
+9. **The blog goes live before the portfolio.** Nothing works at `blog.jacked.dev` today, so checking the real stack there risks nothing. `jacked.dev` moves only after that works.
+10. **Each decision is written down when it is built:** ADR-008 (task 9), ADR-009 (task 11), and updates to ADR-001 (task 3), ADR-003 (task 4) and ADR-005 (task 7).
 
-## Threat model
+## Threat model, changes only
 
-**Worth protecting:** the ability to publish on the site, unpublished drafts, session and passkey records, the setup token, the database credentials.
-
-**Trust boundaries:** browser to server actions and routes, reader to cached public pages, server to Postgres, CI and build environment to secrets.
+The studio plan's threat model still holds. This move adds:
 
 | Threat | Answer | Proved by |
 | --- | --- | --- |
-| A change sent to a server action while signed out | `requireOwner()` in every action | Task 12, task 15 |
-| Someone enrols their own passkey | Setup token, constant-time compare, closed after the first passkey | Task 11 |
-| Guessing at sign-in or enrolment | 10 attempts per 15 minutes, counted in the database | Task 14 |
-| A draft leaking through a public page, the feed or the cache | Public reads select only the published revision | Tasks 3, 6, 7 |
-| A stale tab overwriting newer text | Version check on every save | Task 19 |
-| Script injected through note text | Markdown is never evaluated and raw HTML is dropped | Existing renderer tests |
-| A forged cross-site request | `sameSite=lax` cookie, origin checks in Next.js server actions and Better Auth | Task 15 |
-| A secret in the repository or the logs | Environment only, validated at start, secrets grep before each commit, logs carry ids and outcomes only | Tasks 1, 19 |
-| A hostile dependency | Exact versions, install scripts blocked, audit before release | Task 29 |
+| The Worker reached at an address that skips its domain settings | `workers.dev` and preview addresses off; the drawing Worker has no address at all | Tasks 2, 17 |
+| A redirect that sends readers to a host taken from the request | Redirect targets fixed at build time | Task 11 |
+| The session cookie sent to the portfolio | Cookies carry no `Domain` and live on `blog.jacked.dev` | Task 14 |
+| A note shadowing the studio or an API route | Reserved addresses, derived from the route folders | Task 10 |
+| The site's credentials used to change the schema | `jacked_app` can only read and write rows | Task 16 |
+| A leaked deploy token | The CI token can only deploy; the setup token is deleted after cut-over | Tasks 18, 20 |
+| A connection string or secret in a log, the chat or the repository | Piped between tools, never printed; secret scan before each commit | Tasks 16, 17 |
+| The Hyperdrive cache serving the studio stale reads | Query caching off | Task 16 |
+| A runaway drawing holding the site's Worker | Runs in the drawing Worker under its own CPU limit | Tasks 6, 7 |
 
 ## Task list
 
-### Module 1: `content-store` (branch `feature/content-store`)
+### Module 1: `cf-runtime` (branch `feature/cf-runtime`)
 
-- [x] Task 1: Database client, environment check and test database
-- [x] Task 2: Notes schema and first migration
-- [x] Task 3: Create, publish and read notes in the repository
+- [ ] Task 1: Prove the four unknowns on the Workers runtime
+- [ ] Task 2: Build the site's Worker
+- [ ] Task 3: Open the database connection per request
+- [ ] Task 4: Public caching without Cache Components
+- [ ] Task 5: Studio guard without `proxy.ts`
+- [ ] Task 6: The drawing Worker
+- [ ] Task 7: The site's Worker asks the drawing Worker and keeps the time
+- [ ] Task 8: The browser suite runs on the Workers runtime
+- [ ] Task 9: Record the hosting decision
 
-#### Checkpoint 1a
+### Checkpoint: after task 1
 
-- [x] `pnpm check` passes and the repository tests run against the real migration
+- [ ] Each unknown has an answer, and a fallback is chosen for any that failed. If a fallback changes what the spec promises, stop and ask the owner.
 
-- [x] Task 4: Seed the sample notes
-- [x] Task 5: Home page and notes index read from the database
-- [x] Task 6: Note page and its Markdown copy read from the database
-- [x] Task 7: Feed, sitemap and `llms.txt` read from the database
-- [x] Task 8: Browser test setup with a real Postgres
-- [x] Task 9: CI on pull requests
+### Checkpoint: Module 1
 
-#### Checkpoint 1: module complete
+- [ ] Every browser test passes on the Workers runtime, locally and in CI
+- [ ] Code and security reviews done, their findings fixed, pull request opened
 
-- [x] Success criteria 1 and 8 hold
-- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [x] Code review and security review agents have reported and their required findings are fixed
-- [x] Pull request 1 is open
+### Module 2: `two-addresses` (branch `feature/two-addresses`)
 
-### Module 2: `owner-auth` (branch `feature/owner-auth`)
+- [ ] Task 10: Addresses in one place, and reserved addresses
+- [ ] Task 11: Route by host
+- [ ] Task 12: Public pages link to the right address
+- [ ] Task 13: Feed, Markdown copies, `llms.txt` and the studio's links
+- [ ] Task 14: The studio and sign-in on the blog's address
 
-- [x] Task 10: Sign-in tables and Better Auth wiring
-- [x] Task 11: Enrolment rule
-- [x] Task 12: Session guard for the studio
+### Checkpoint: Module 2
 
-#### Checkpoint 2a
+- [ ] Every row of the spec's two address tables is a passing browser test on the Workers runtime
+- [ ] Code, security and accessibility reviews done, their findings fixed, pull request opened
 
-- [x] The abuse-case tests for enrolment and signed-out access pass
+### Module 3: `go-live` (branch `feature/go-live`)
 
-- [x] Task 13: Sign-in and setup pages
-- [x] Task 14: Rate limits on sign-in and enrolment
-- [x] Task 15: Browser tests for enrolment and sign-in
-- [x] Task 16: Security headers
-- [x] Task 17: Passkey reset script
+- [ ] Task 15: Accounts and access (owner)
+- [ ] Task 16: The database on Neon
+- [ ] Task 17: Cloudflare resources, and the blog live at `blog.jacked.dev`
+- [ ] Task 18: Deploy from CI
+- [ ] Task 19: Move `jacked.dev` and `www.jacked.dev`
+- [ ] Task 20: The owner's passkey, and launch checks
 
-#### Checkpoint 2: module complete
+### Checkpoint: Launch
 
-- [x] Success criteria 2, 3, 15 and 16 hold
-- [x] Checks, build and browser tests pass
-- [x] Review agents have reported and required findings are fixed
-- [x] Pull request 2 is open
+- [ ] Success criteria 1–12 of the spec met, with how each was checked written in the pull request
+- [ ] The setup token for Cloudflare is deleted, and the studio's setup token removed
+- [ ] The spec's status is "implemented", and its outcome folded into `spec/SPEC-studio.md`
 
-### Module 3: `studio-editor` (branch `feature/studio-editor`)
+## What the owner does, and when
 
-- [x] Task 18: Note list and new note
-- [x] Task 19: Save a draft with a version check
-- [x] Task 20: Editor page with autosave
+| When | What | Why it is yours |
+| --- | --- | --- |
+| Task 15 | Move the Cloudflare account to Workers Paid ($5 a month) | A purchase |
+| Task 15 | Create a Cloudflare API token for setting up, and enter it in the secure form I open. Permissions are listed in task 15. | It acts on your account. I never see its value. |
+| Task 15 | Create a Neon account if you have none, and enter a Neon API key in the secure form | Same |
+| Task 18 | Create a second, narrower Cloudflare token for CI, and add it and the database's owner connection string as GitHub Actions secrets | This session cannot write GitHub secrets |
+| Task 19 | Give values for email, résumé and lifts, or say to launch with them hidden | Your content |
+| Task 20 | Set the studio's setup token in Cloudflare, enrol your passkey at `blog.jacked.dev/studio/setup`, then remove the token and delete the setup token for Cloudflare | Only you should know the setup token |
 
-#### Checkpoint 3a
-
-- [x] A note can be created, typed into and reloaded with its text intact
-
-- [x] Task 21: CodeMirror editor
-- [x] Task 22: Live preview from the public renderer
-- [x] Task 23: Revisions taken while editing
-- [x] Task 24: History panel with view and restore
-- [x] Task 24b: Delete a note that was never published
-- [x] Task 25: Keyboard, screen-size and accessibility pass
-
-#### Checkpoint 3: module complete
-
-- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [x] Checks, build and browser tests pass
-- [x] Review agents, including the accessibility agent, have reported and required findings are fixed
-- [x] Pull request 3 is open (number 4 on GitHub)
-
-### Module 4: `publishing` (branch `feature/publishing`)
-
-- [x] Task 26: Publish and republish from the studio
-- [x] Task 27: Unpublish
-- [x] Task 28: Change a published note's address
-
-#### Checkpoint 4a
-
-- [x] Success criteria 7, 9 and 11 hold in the browser tests
-
-- [x] Task 29: Release checks and setup instructions
-
-#### Checkpoint 4: V1 complete
-
-- [x] All 19 success criteria hold, or are listed as unverified with the reason
-- [x] Checks, build and browser tests pass
-- [x] Review agents have reported and required findings are fixed
-- [x] Pull request 4 is open (number 5 on GitHub)
-
-## How the work is run
-
-- **Branches.** This planning branch, `studio-database`, becomes pull request 0. Each module branch starts from the one before it, so a module can begin before the previous pull request is merged.
-- **Each task** follows the same loop: failing test, code that passes it, `pnpm check`, run the behaviour for real, commit. A task is done when its acceptance criteria hold, nothing else regressed and the documents it affects are updated.
-- **Each module** ends with the code-reviewer and security-auditor agents reading the full diff. Findings they mark as required are fixed before the pull request opens. Their reports go in the pull request description.
-- **Stops.** Work pauses only for something irreversible, or for something the spec does not cover. Merging is yours.
-- **Parallel work.** Tasks within a module run in order because each builds on the last. The review agents run side by side.
+You don't need to give me any passwords or use a browser on my behalf: the API tokens cover everything, and each can be revoked on its own.
 
 ## Risks and mitigations
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| Cache Components refuses a note route when no note is published, because `generateStaticParams` must return at least one address | High | Task 6 starts by building against an empty database. Fallback: drop `generateStaticParams` so note pages render per request from cached data. Second fallback, which needs a spec change: tag caching without Cache Components |
-| A server action cannot return rendered preview elements, or is too slow while typing | Medium | Task 22 tries it first. Fallback: a signed-in preview page shown in a frame and reloaded after each save |
-| The passkey plugin's sessionless enrolment behaves differently from its type definitions | High | Task 11 drives the real Better Auth handler in tests before any page exists. Fallback: a small endpoint that checks the token, starts a session, then adds the passkey |
-| Better Auth's rate-limit rules do not match the passkey endpoints as expected | Medium | Task 14 asserts the eleventh attempt is refused through the real handler |
-| PGlite accepts SQL that Postgres rejects, or the reverse | Medium | Browser tests and CI run on Postgres 16 with the same migrations |
-| Neon behaves differently from a local Postgres (TLS, pooling, cold starts) | Medium | Cannot be tested here. Listed as unverified until the first deploy with your `DATABASE_URL` |
-| The build needs a database | Low | CI starts a Postgres service. Vercel reads `DATABASE_URL`. The README says so |
-| Passkey tests run only in Chromium with a virtual authenticator | Low | Safari and Firefox are listed as unverified |
-| The script policy has to allow inline scripts, because nonces would stop pages being prebuilt | Low | Stated in the spec as a deferred item |
+| The adapter ignores host conditions in rewrites and redirects | High: the two addresses need another router | Task 1 checks it first. Fallback: a small entry file in front of the adapter that rewrites the request's path by host before Next.js sees it. |
+| `wrangler dev` does not keep the request's host | Medium: the two addresses cannot be tested on the Workers runtime locally | Task 1 checks it. Fallback: the host rules are tested with `next start` locally, and on the real hosts by the smoke test after every deploy. |
+| The data cache refreshes on publish more slowly in D1 than on Node | Medium: success criteria 2 and 3 | Task 4 builds it, task 8 retests the race on the Workers runtime. Fallback: a third refresh, or the adapter's regional cache with a shorter lifetime. |
+| Local Workers do not enforce CPU limits | Low: the backstop cannot be tested locally | The caller's timer, which can be tested, is what answers "too heavy". The CPU limit is checked in the deployed settings in task 17. |
+| Node cannot resolve `blog.localhost` (confirmed: `ENOTFOUND`) | Low: test-runner requests to the blog fail | Requests go to `127.0.0.1` with the host in the `Host` header (task 1 checks Playwright allows it). Fallback: a hosts entry written by CI only. |
+| A Worker is over 10 MiB | Medium: no deploy | Task 2 measures, `cf:size` fails the build early. Moving the Markdown libraries out removes the largest part. |
+| Neon's free plan sleeps after five idle minutes | Medium: the first save after a pause can take more than a second (criterion 12) | Measured in task 20. If it misses, the owner decides between that and Neon's paid plan. |
+| Roles Neon creates get broad rights | Medium: least privilege | `jacked_app` is made with SQL (task 16), so Neon cannot show its password; it lives only in Hyperdrive. |
+| Custom Domains refuse to attach while an old record exists | Low: a few seconds without the address | `blog.jacked.dev` has no record of its own, only the wildcard, so it attaches without deleting anything. For `jacked.dev` and `www`, each old record is deleted immediately before attaching. |
+| CI's token needs zone rights to keep the Custom Domains declared in config | Low: a broader CI token | Task 18 checks Cloudflare's documentation and grants the least that deploys. |
 
-## Resolved questions
+## Open questions
 
-Answered on 2026-12-11.
-
-1. **Deleting a draft.** Yes. A note that has never been published can be deleted. It is task 24b and success criterion 19.
-2. **Pull request 0.** Yes. The planning branch is opened as a pull request.
-3. **One more test package.** Yes. `@axe-core/playwright` is added in task 25.
+1. The portfolio's placeholders (email, résumé, lifts): values, or hide them, before task 19.

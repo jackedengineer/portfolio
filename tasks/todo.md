@@ -1,785 +1,467 @@
-# Tasks: Studio V1
+# Tasks: Cloudflare hosting at two addresses
 
-Plan: `tasks/plan.md`. Spec: `spec/SPEC-studio.md`.
+Plan: `tasks/plan.md`. Spec: `spec/SPEC-cloudflare-hosting.md`.
 
-Every task also meets the standing bar: `pnpm check` passes, nothing else regressed, the behaviour was run for real, and the documents it affects are updated. Tests for repository and sign-in logic are written first and seen to fail.
+Every task also meets the standing bar: `pnpm check` passes, nothing else regressed, the behaviour was run for real, and the documents it affects are updated. Logic is tested first and seen to fail. From task 8 on, "the browser tests pass" means on the Workers runtime. Before task 8, a task that cannot run there yet is checked with `next start`, and says so.
 
 ---
 
-# Module 1: `content-store`
+# Module 1: `cf-runtime`
 
-## Task 1: Database client, environment check and test database
+## Task 1: Prove the four unknowns on the Workers runtime
 
-**Description:** Add a reader that validates the environment, the `pg` client behind one `Database` type, and a helper that gives a test an in-memory database with the migrations applied. Record why the project uses Drizzle with `pg`.
+**Description:** In a scratch copy, not on the branch, answer the four questions the plan rests on. (a) With Cache Components off, does a page drawn on request answer on `wrangler dev`, does an unknown address answer 404, and does `revalidateTag` from a server action reach cached data within seconds? (b) Does the adapter honour a rewrite and a redirect that match on the host, and does `wrangler dev` keep the host of a request to `blog.localhost`? (c) Over a service binding to a second Worker that spins, does the caller's timer fire on time, and what does local `wrangler dev` do with `limits.cpu_ms`? (d) Does Chromium reach `blog.localhost`, and does Playwright's request client accept a `Host` header sent to `127.0.0.1`? Record the answers in a "Findings" section of `tasks/plan.md`.
 
 **Acceptance criteria:**
-- [x] Reading the environment without `DATABASE_URL`, or with a secret shorter than 32 characters, throws an error that names the variable
-- [x] A test obtains an in-memory database and runs a query through the `Database` type
-- [x] No file outside `src/db/` imports `pg` or PGlite
+- [ ] Each of (a)–(d) has a yes or no, with the command and output that showed it
+- [ ] Any "no" has a fallback chosen from the plan's risks table, or the work stops and the owner is asked
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/env.test.ts src/db`
-- [x] `pnpm check`
+- [ ] Manual: the findings are reproducible from the commands recorded
 
 **Dependencies:** None
 
 **Files likely touched:**
-- `src/server/env.ts`, `src/server/env.test.ts`
-- `src/db/client.ts`, `src/db/testing.ts`
-- `docs/decisions/ADR-001-postgres-with-drizzle-and-pg.md`
+- `tasks/plan.md`
 
-**Estimated scope:** Medium
+**Estimated scope:** Small (the scratch code is thrown away)
 
-## Task 2: Notes schema and first migration
+## Task 2: Build the site's Worker
 
-**Description:** Define the `note`, `revision` and `redirect` tables, generate the first migration, and add the database commands. Record the working copy and revision model.
+**Description:** Add the adapter and Wrangler, a `wrangler.jsonc` for the Worker `jacked`, the adapter's config, and the commands to build, run and measure it. The Worker has Node.js compatibility, Smart Placement and Workers Logs on, `workers.dev` and preview addresses off, and bindings for R2, D1, the Durable Object queue, its own service and Hyperdrive, each with a local stand-in.
 
 **Acceptance criteria:**
-- [x] `pnpm db:migrate` creates the three tables on an empty Postgres, and running it again changes nothing
-- [x] The database refuses a note that points at a published revision but has no entry number
-- [x] Two notes cannot share an address or an entry number
+- [ ] `pnpm cf:build` succeeds from a clean checkout
+- [ ] `pnpm cf:size` prints each Worker's compressed size and fails above 10 MiB
+- [ ] `pnpm cf:preview` serves the home page on the Workers runtime
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/db/schema.test.ts`
-- [x] Manual check: `pnpm db:migrate` twice against a local Postgres 16
+- [ ] `pnpm cf:build && pnpm cf:size`
+- [ ] Manual: home page at the local Worker's address
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
-- `src/db/schema.ts`, `src/db/schema.test.ts`
-- `drizzle.config.ts`, `drizzle/0000_*.sql`
-- `package.json` (the `db:` commands)
-- `docs/decisions/ADR-002-working-copy-and-revisions.md`
+- `package.json`, `pnpm-lock.yaml`
+- `wrangler.jsonc`, `open-next.config.ts`
+- `scripts/cf-size.ts`
+- `.gitignore`, `.dev.vars.example`
 
 **Estimated scope:** Medium
 
-## Task 3: Create, publish and read notes in the repository
+## Task 3: Open the database connection per request
 
-**Description:** Add the smallest repository path that proves the model: create a note, publish it, and read it the way the public site will. Includes generating an address from a title.
+**Description:** The app's database handle belongs to one request. On the Workers runtime it comes from the Hyperdrive binding, elsewhere from `DATABASE_URL`. The data functions keep taking a `Database` handle and do not change. The Node commands (`db:migrate`, `db:seed`, `studio:reset`) keep their own connection. Update ADR-001.
 
 **Acceptance criteria:**
-- [x] Publishing stores a revision and assigns the next entry number, and two publishes never get the same number
-- [x] The public reads return only published notes, newest number first, with the published revision's text
-- [x] A draft's address returns nothing from the public reads
+- [ ] No module keeps a pool, client or connection between requests: a test shows two requests get two clients
+- [ ] After 50 requests to the local Worker, Postgres shows no connections left open by the app
+- [ ] The sign-in service answers on the Workers runtime
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
+- [ ] Tests pass: `pnpm vitest run src/db`
+- [ ] Manual: `pg_stat_activity` after a burst of requests on `cf:preview`
 
 **Dependencies:** Task 2
 
 **Files likely touched:**
-- `src/server/notes/types.ts`, `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/server/notes/slug.ts`, `src/server/notes/slug.test.ts`
+- `src/db/client.ts`, `src/db/client.test.ts`
+- `src/server/env.ts`
+- `docs/decisions/ADR-001-postgres-with-drizzle-and-pg.md`
 
 **Estimated scope:** Medium
 
-## Checkpoint 1a: after tasks 1 to 3
+## Task 4: Public caching without Cache Components
 
-- [x] `pnpm check` passes
-- [x] Repository tests run against the real migration, not a hand-written schema
-
-## Task 4: Seed the sample notes
-
-**Description:** Move the four Markdown files to `content/samples/` and add `pnpm db:seed`, which loads them as published sample notes. The frontmatter parser moves with them.
+**Description:** Turn off Cache Components and Partial Prefetching, and remove `'use cache'`, `cacheTag`, `cacheLife`, `ensureStatic` and `instant` in the same change, because the build fails with any of them left. The public reads (published notes, one note, a moved address, a note's drawn content) move to `unstable_cache` with the `notes` tag and a 300-second lifetime. Pages that show notes are drawn per request, so the build reads no database. The studio's actions keep `updateTag("notes")` and the later refresh. Update ADR-003.
 
 **Acceptance criteria:**
-- [x] On an empty migrated database the command creates four published notes with their numbers, dates and the sample mark
-- [x] Running it a second time changes nothing
-- [x] It refuses to run when `NODE_ENV` is `production`
+- [ ] `pnpm build` succeeds with no `DATABASE_URL` set
+- [ ] A publish, unpublish or move shows on every public page within five seconds, and an unknown address answers 404 (browser tests on `next start`)
+- [ ] Each public read is cached under the `notes` tag with a 300-second lifetime (unit test)
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes/seed.test.ts`
-- [x] Manual check: run it twice against a local Postgres and compare row counts
+- [ ] Tests pass: `pnpm vitest run src/server/notes`
+- [ ] Browser tests on `next start`: `public`, `publish`, `publish-race`, `numbering`
+- [ ] `env -u DATABASE_URL pnpm build`
 
 **Dependencies:** Task 3
 
 **Files likely touched:**
-- `content/samples/*.md` (moved)
-- `src/server/notes/markdown-file.ts`, `src/server/notes/seed.ts`, `src/server/notes/seed.test.ts`
-- `scripts/seed.ts`, `package.json`
+- `next.config.ts`
+- `src/server/notes/public.ts`, a new `src/server/notes/public.test.ts`
+- `src/app/page.tsx`, `src/app/notes/page.tsx`, `src/app/notes/[slug]/page.tsx`, `src/components/site-footer.tsx`
+- The studio segments that set `instant`
+- `docs/decisions/ADR-003-tag-caching-for-public-pages.md`
 
-**Estimated scope:** Medium
+**Estimated scope:** Large. It is one switch: every part has to change together for the build to pass. The edits in each file are small.
 
-## Task 5: Home page and notes index read from the database
+## Task 5: Studio guard without `proxy.ts`
 
-**Description:** Turn on Cache Components, add cached public reads tagged `notes`, and switch the home page and the notes index to them. Record the caching decision.
+**Description:** Remove `src/proxy.ts`. With no prebuilt shell, the guarded layout's own check now redirects before any page is sent. Every action keeps its own check.
 
 **Acceptance criteria:**
-- [x] With a seeded database both pages list the four notes exactly as they do today
-- [x] With an empty database both pages show their empty state and `pnpm build` passes
-- [x] Neither page reads `content/` any more
+- [ ] Signed out, a request for `/studio` or a note in the studio gets a redirect to sign-in, never a 200 with a page
+- [ ] Signed out, every studio action refuses (existing tests)
 
 **Verification:**
-- [x] Build succeeds: `pnpm build` against a seeded and an empty database
-- [x] Manual check: screenshots of both pages match the current ones
+- [ ] Browser tests on `next start`: `studio`
+- [ ] Tests pass: `pnpm vitest run src/app/studio`
 
 **Dependencies:** Task 4
 
 **Files likely touched:**
-- `next.config.ts`
-- `src/server/notes/public.ts`
-- `src/app/page.tsx`, `src/app/notes/page.tsx`
-- `docs/decisions/ADR-003-tag-caching-for-public-pages.md`
-
-**Estimated scope:** Medium
-
-## Task 6: Note page and its Markdown copy read from the database
-
-**Description:** Switch the note page and the `.md` route to the cached reads. This task starts by building against an empty database, which settles the first risk in the plan.
-
-**Acceptance criteria:**
-- [x] A published note's page and `.md` copy render as they do today
-- [x] A draft's address and an unknown address return "not found" for both
-- [x] `pnpm build` passes with no published notes, and ADR-003 says how
-
-**Verification:**
-- [x] Build succeeds: `pnpm build` against a seeded and an empty database
-- [x] Manual check: `curl -i` a published address, a draft address and each `.md` copy
-
-**Dependencies:** Task 5
-
-**Files likely touched:**
-- `src/app/notes/[slug]/page.tsx`
-- `src/app/md/[file]/route.ts`
-- `src/server/notes/public.ts`
+- `src/proxy.ts` (deleted)
+- `src/app/studio/(guarded)/layout.tsx`
+- `e2e/studio.spec.ts`
 
 **Estimated scope:** Small
 
-## Task 7: Feed, sitemap and `llms.txt` read from the database
+## Task 6: The drawing Worker
 
-**Description:** Switch the remaining public outputs to the cached reads and delete the file loader.
+**Description:** Split the renderer into Markdown-to-tree and tree-to-page. Add the Worker `jacked-render` that runs Markdown-to-tree behind an RPC method and answers with the tree, or with a refusal for nesting too deep. It has no address, and a CPU limit of 5 seconds. Tests and `pnpm dev` keep drawing in process, with the existing `node:vm` limit in a file only Node loads.
 
 **Acceptance criteria:**
-- [x] The feed, the sitemap and `llms.txt` list exactly the published notes
-- [x] `src/lib/notes.ts` no longer reads files, and nothing imports a file reader at request time
-- [x] The formatting helpers the pages use keep their tests
+- [ ] For every case in the existing renderer tests, the tree turned into a page matches today's output
+- [ ] The drawing Worker builds, is under 10 MiB, and answers a sample note through a binding on `wrangler dev`
+- [ ] Nesting deeper than 100 levels comes back as a refusal, not an error
 
 **Verification:**
-- [x] Tests pass: `pnpm check`
-- [x] Manual check: `curl` each output against a seeded database
+- [ ] Tests pass: `pnpm vitest run src/lib`
+- [ ] `pnpm cf:build && pnpm cf:size`
 
-**Dependencies:** Task 6
+**Dependencies:** Task 2
 
 **Files likely touched:**
-- `src/app/feed.xml/route.ts`, `src/app/llms.txt/route.ts`, `src/app/sitemap.ts`
-- `src/lib/notes.ts`, `src/lib/notes.test.ts`
+- `src/lib/markdown-tree.ts`, `src/lib/markdown.tsx`, `src/lib/markdown.test.tsx`
+- `src/lib/markdown-inline.ts`
+- `workers/render/src/index.ts`, `workers/render/wrangler.jsonc`
 
 **Estimated scope:** Medium
 
-## Task 8: Browser test setup with a real Postgres
+## Task 7: The site's Worker asks the drawing Worker and keeps the time
 
-**Description:** Add Playwright with a setup step that creates an empty database, migrates, seeds, builds and starts the site. Add the first browser tests for the public pages.
+**Description:** One function draws a note for the site. With the binding present it calls the drawing Worker and waits at most 4 seconds, or 2 when publishing; past that it answers "too heavy". Without the binding it draws in process outside production, and refuses in production. The public note page and the studio's preview, history and publish all go through it. Update ADR-005.
 
 **Acceptance criteria:**
-- [x] `pnpm test:e2e` passes from an empty database with one command
-- [x] A test opens the home page, a note and its `.md` copy
-- [x] A test confirms a draft's address returns "not found"
+- [ ] With a fake binding: a slow answer is "too heavy" at the limit, a refusal is "too heavy", a thrown error is "could not", and a production build without the binding refuses (unit tests)
+- [ ] The built site Worker contains none of the Markdown libraries (`cf:size` checks)
+- [ ] On `wrangler dev`, a published note draws and the preview of text nested too deep says "too heavy"
 
 **Verification:**
-- [x] `pnpm test:e2e` against a local Postgres 16
+- [ ] Tests pass: `pnpm vitest run src/server/render src/server/notes src/app/studio`
+- [ ] Manual on `cf:preview`: a note page and the preview
 
-**Dependencies:** Task 7
+**Dependencies:** Tasks 4, 6
 
 **Files likely touched:**
-- `playwright.config.ts`, `e2e/global-setup.ts`, `e2e/public.spec.ts`
-- `package.json`, `README.md`
+- `src/server/render/draw.ts`, `src/server/render/draw.test.ts`
+- `src/server/notes/public.ts`, `src/server/notes/studio-render.ts`
+- `scripts/cf-size.ts`
+- `docs/decisions/ADR-005-a-time-limit-on-rendering.md`
 
 **Estimated scope:** Medium
 
-## Task 9: CI on pull requests
+## Checkpoint: after tasks 1–7
 
-**Description:** Add a GitHub Actions workflow that runs the checks, the build and the browser tests against a Postgres 16 service.
+- [ ] `pnpm check` passes, and every browser test passes on `next start`
+- [ ] On `cf:preview`, by hand: home page, notes list, a note, an unknown address, sign-in
+
+## Task 8: The browser suite runs on the Workers runtime
+
+**Description:** The browser tests build both Workers and run them with `wrangler dev`, against the end-to-end database through a local Hyperdrive. CI does the same and runs `cf:size`. `next start` is no longer used by the suite. List every test whose expectation changed, with the reason.
 
 **Acceptance criteria:**
-- [x] The workflow runs on every pull request and on pushes to `main`
-- [x] It uses throwaway test values only, and no repository secret
-- [x] It finishes in under ten minutes
+- [ ] Every browser test passes on the Workers runtime locally, including `publish-race`
+- [ ] CI runs the same suite on the Workers runtime and passes
+- [ ] The pull request lists each changed expectation and why
 
 **Verification:**
-- [x] Manual check: the run on pull request 1 is green
+- [ ] `pnpm test:e2e`
+- [ ] CI run on the branch
+
+**Dependencies:** Tasks 5, 7
+
+**Files likely touched:**
+- `playwright.config.ts`, `e2e/prepare.ts`
+- `.github/workflows/ci.yml`
+- `package.json`
+
+**Estimated scope:** Medium
+
+## Task 9: Record the hosting decision
+
+**Description:** Write ADR-008 (Workers with OpenNext, and why not vinext or Vercel). Update the README's commands and local setup, and start `docs/runbook.md` with the local commands and the bindings.
+
+**Acceptance criteria:**
+- [ ] ADR-008 states the decision, the trial's evidence and the alternatives
+- [ ] A new checkout can run `cf:preview` and the browser tests by following the README alone
+
+**Verification:**
+- [ ] Manual: follow the README in a fresh worktree
 
 **Dependencies:** Task 8
 
 **Files likely touched:**
-- `.github/workflows/ci.yml`
+- `docs/decisions/ADR-008-hosting-on-cloudflare-workers.md`
+- `README.md`, `docs/runbook.md`
 
 **Estimated scope:** Small
 
-## Checkpoint 1: module `content-store` complete
+## Checkpoint: Module 1
 
-- [x] Success criteria 1 and 8 hold
-- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [x] Code review and security review agents have reported, and required findings are fixed
-- [x] Pull request 1 is open (number 2 on GitHub)
+- [ ] Code and security reviews done, required findings fixed
+- [ ] Pull request opened, CI green
 
 ---
 
-# Module 2: `owner-auth`
+# Module 2: `two-addresses`
 
-## Task 10: Sign-in tables and Better Auth wiring
+## Task 10: Addresses in one place, and reserved addresses
 
-**Description:** Add the tables Better Auth and its passkey plugin need, configure Better Auth with the Drizzle adapter, and mount its route. Record the passkey-only decision.
+**Description:** Add `NEXT_PUBLIC_BLOG_URL`, and one module that builds every address: the portfolio's, the blog's, a note's, a note's Markdown copy. The studio refuses a note address that is the name of a top-level route.
 
 **Acceptance criteria:**
-- [x] The second migration adds the sign-in, passkey and rate-limit tables
-- [x] The session endpoint answers "no session" when signed out
-- [x] The app refuses to start sign-in without `BETTER_AUTH_SECRET`
+- [ ] The address module gives the right answers for the local and the production origins (unit tests)
+- [ ] The settings check refuses a missing blog origin, one with a path, and one equal to the portfolio's
+- [ ] Creating or moving a note to the name of any top-level route folder is refused; the test reads the folders
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/auth`
-- [x] Manual check: `pnpm db:migrate` against a local Postgres
+- [ ] Tests pass: `pnpm vitest run src/lib src/server`
 
-**Dependencies:** Task 9
+**Dependencies:** Module 1
 
 **Files likely touched:**
-- `src/db/auth-schema.ts`, `drizzle/0001_*.sql`
-- `src/server/auth/auth.ts`, `src/server/auth/auth.test.ts`
-- `src/app/api/auth/[...all]/route.ts`
-- `docs/decisions/ADR-004-passkey-only-sign-in.md`
+- `src/lib/addresses.ts`, `src/lib/addresses.test.ts`
+- `src/server/env.ts`, `content/site.ts`, `.env.example`
+- `src/server/notes/slug.ts`, `src/server/notes/slug.test.ts`
 
 **Estimated scope:** Medium
 
-## Task 11: Enrolment rule
+## Task 11: Route by host
 
-**Description:** Write the rule that decides whether a passkey may be enrolled, and connect it to the passkey plugin. The tests drive the real Better Auth handler.
+**Description:** In `next.config.ts`, map each row of the spec's two address tables to a route with host-matching redirects and rewrites, including `www` to the portfolio. Each address gets its own `robots.txt` and `sitemap.xml`. Write ADR-009.
 
 **Acceptance criteria:**
-- [x] A wrong token, a missing token and an unset `STUDIO_SETUP_TOKEN` are each refused
-- [x] Enrolment is refused once one passkey exists, even with the right token
-- [x] The token is compared in constant time and appears in no log line or response
+- [ ] Every row of both tables is a browser test on `localhost`, `blog.localhost` and `www.localhost`, and passes
+- [ ] Each redirect is a single permanent redirect, and its target never depends on the request
+- [ ] No page or route reads the request's host
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/auth/enrolment.test.ts`
+- [ ] `pnpm test:e2e e2e/addresses.spec.ts`
+- [ ] A test that fails if `src/app` reads the `host` header
 
 **Dependencies:** Task 10
 
 **Files likely touched:**
-- `src/server/auth/enrolment.ts`, `src/server/auth/enrolment.test.ts`
-- `src/server/auth/auth.ts`
+- `next.config.ts`
+- `src/app/robots.ts`, `src/app/sitemap.ts` (one per address)
+- `e2e/addresses.spec.ts`, `e2e/data.ts`
+- `docs/decisions/ADR-009-two-addresses-one-worker.md`
 
-**Estimated scope:** Small
+**Estimated scope:** Medium
 
-## Task 12: Session guard for the studio
+## Task 12: Public pages link to the right address
 
-**Description:** Add `requireOwner()`, the guarded studio layout and a first studio page. Keep the studio out of search engines.
+**Description:** The home page, notes list, note page, "not found" page, header, footer, note rows and work log take every address from the address module. A note's canonical address is on the blog. A moved note redirects to its new address on the blog. The public browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [x] Signed out, `/studio` and any page under it redirect to `/studio/sign-in`
-- [x] `requireOwner()` rejects a missing, expired or forged session
-- [x] Studio pages carry `noindex`, and `robots.txt` disallows `/studio`
+- [ ] No file outside the address module writes a note's path (a test checks)
+- [ ] From the portfolio, every note link opens the note on the blog in one step
+- [ ] A moved note redirects once to its new address on the blog
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/auth/session.test.ts`
-- [x] Manual check: `curl -i /studio` signed out
+- [ ] `pnpm test:e2e e2e/public.spec.ts e2e/return.spec.ts e2e/a11y.spec.ts`
 
 **Dependencies:** Task 11
 
 **Files likely touched:**
-- `src/server/auth/session.ts`, `src/server/auth/session.test.ts`
-- `src/app/studio/(guarded)/layout.tsx`, `src/app/studio/(guarded)/page.tsx`
-- `src/app/robots.ts`
+- `src/app/page.tsx`, `src/app/notes/page.tsx`, `src/app/notes/[slug]/page.tsx`, `src/app/not-found.tsx`, `src/app/layout.tsx`
+- `src/components/site-header.tsx`, `src/components/site-footer.tsx`, `src/components/note-row.tsx`, `src/components/work-log.tsx`
+- `e2e/public.spec.ts`
 
-**Estimated scope:** Medium
+**Estimated scope:** Large. The change in each file is a one-line swap to the address module.
 
-## Checkpoint 2a: after tasks 10 to 12
+## Task 13: Feed, Markdown copies, `llms.txt` and the studio's links
 
-- [x] The abuse-case tests for enrolment and signed-out access pass
-
-## Task 13: Sign-in and setup pages
-
-**Description:** Build the two pages a signed-out owner sees: sign in with a passkey, and enrol the first passkey with the setup token. Add sign-out.
+**Description:** The feed, `llms.txt` and the Markdown copies use the blog's addresses, and the studio's "view" links and publish bar point at the note's address on the blog. The studio's browser tests move to the new addresses.
 
 **Acceptance criteria:**
-- [x] The setup page enrols a passkey with the right token and lands in the studio
-- [x] The sign-in page signs in with that passkey, and sign-out ends the session
-- [x] Every failure shows a plain message, and the setup page says enrolment is closed once a passkey exists
+- [ ] Every address in the feed and `llms.txt` is on the blog, and each resolves (browser test)
+- [ ] `blog.jacked.dev/<address>.md` answers the Markdown copy
+- [ ] Every studio browser test passes at its new address
 
 **Verification:**
-- [x] Manual check: both flows in Chromium with a virtual authenticator
-- [x] Covered by the browser tests in task 15
+- [ ] `pnpm test:e2e`
 
 **Dependencies:** Task 12
 
 **Files likely touched:**
-- `src/server/auth/client.ts`
-- `src/app/studio/sign-in/page.tsx`, `src/app/studio/setup/page.tsx`
-- `src/components/studio/passkey-forms.tsx`
+- `src/app/feed.xml/route.ts`, `src/app/llms.txt/route.ts`, `src/app/md/[file]/route.ts`
+- `src/components/studio/publish-bar.tsx`, `src/components/studio/note-list.tsx`
+- `e2e/*.spec.ts` that open the studio
 
 **Estimated scope:** Medium
 
-## Task 14: Rate limits on sign-in and enrolment
+## Task 14: The studio and sign-in on the blog's address
 
-**Description:** Limit the passkey endpoints to 10 attempts per 15 minutes, counted in the database.
+**Description:** The sign-in service's base address, trusted origin and passkey binding move to the blog. Its cookies stay host-only. Update ADR-004.
 
 **Acceptance criteria:**
-- [x] The eleventh attempt inside the window is refused
-- [x] The count is stored in the database, not in memory
-- [x] An attempt after the window passes is accepted again
+- [ ] Enrolment and sign-in with a passkey work at `blog.localhost` (browser test with a virtual authenticator)
+- [ ] After sign-in, requests to `localhost` carry no session cookie
+- [ ] A sign-in attempt from the portfolio's origin is refused
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/auth/rate-limit.test.ts`
+- [ ] `pnpm test:e2e e2e/auth.setup.ts e2e/studio.spec.ts`
+- [ ] Tests pass: `pnpm vitest run src/server/auth`
 
 **Dependencies:** Task 13
 
 **Files likely touched:**
-- `src/server/auth/auth.ts`, `src/server/auth/rate-limit.test.ts`
+- `src/server/auth/auth.ts`, `src/server/auth/instance.ts`
+- `e2e/auth.setup.ts`, `e2e/studio.spec.ts`
+- `docs/decisions/ADR-004-passkey-only-sign-in.md`
 
-**Estimated scope:** Small
+**Estimated scope:** Medium
 
-## Task 15: Browser tests for enrolment and sign-in
+## Checkpoint: Module 2
 
-**Description:** Add browser tests that use a virtual passkey, and a shared signed-in starting point for later tests.
+- [ ] Code, security and accessibility reviews done, required findings fixed
+- [ ] Pull request opened, CI green
 
-**Acceptance criteria:**
-- [x] Enrol, sign out and sign in pass end to end
-- [x] A wrong token and a second enrolment are refused in the browser
-- [x] A signed-out POST to a studio address is redirected, and the cookie is `httpOnly` with `sameSite=lax` (replaying a real studio action without a cookie moves to task 18, where the first action exists)
+---
 
-**Verification:**
-- [x] `pnpm test:e2e`
+# Module 3: `go-live`
 
-**Dependencies:** Task 14
+## Task 15: Accounts and access (owner)
 
-**Files likely touched:**
-- `e2e/auth.spec.ts`, `e2e/fixtures.ts`
-
-**Estimated scope:** Small
-
-## Task 16: Security headers
-
-**Description:** Add the script policy and, in production, strict transport security.
+**Description:** The owner moves the Cloudflare account to Workers Paid, creates a Cloudflare API token for setting up, and a Neon API key, and enters each in the secure form this session opens. The setup token needs, for the account: Workers Scripts, Workers R2 Storage, D1 and Hyperdrive (edit), Account Settings (read); for the `jacked.dev` zone only: Zone (read), DNS, Workers Routes and Zone Settings (edit).
 
 **Acceptance criteria:**
-- [x] Every response carries the headers listed in the spec
-- [x] The public pages and the studio run with no policy violation in the console
-- [x] Strict transport security is sent only in production
+- [ ] The token reads the account and the `jacked.dev` zone, and the account shows Workers Paid
+- [ ] The Neon key lists the owner's projects
+- [ ] Nothing has been created yet
 
 **Verification:**
-- [x] `pnpm test:e2e` (a headers test, and no console violations in any test)
+- [ ] Read-only API calls to Cloudflare and Neon
+
+**Dependencies:** Module 2
+
+**Files likely touched:** None
+
+**Estimated scope:** Extra small (owner's part)
+
+## Task 16: The database on Neon
+
+**Description:** Create the Neon project in AWS Singapore on Postgres 16, apply the migrations as the owner role, and create `jacked_app` with SQL, with rights to read and write rows and nothing else, now and for tables added later. Create the Hyperdrive configuration for `jacked_app` against Neon's direct endpoint, with query caching off. The app role's password goes from generation into Hyperdrive without being printed.
+
+**Acceptance criteria:**
+- [ ] Migrations are applied, and running them again changes nothing
+- [ ] As `jacked_app`, reading and writing rows works, and creating, altering, dropping or truncating a table is refused
+- [ ] The Hyperdrive configuration exists with caching off (read back from the API)
+
+**Verification:**
+- [ ] A script runs the allowed and refused statements as `jacked_app` and prints only pass or fail
+- [ ] API read-back of the Hyperdrive configuration
 
 **Dependencies:** Task 15
 
 **Files likely touched:**
-- `next.config.ts`, `e2e/headers.spec.ts`
+- `scripts/db-app-role.sql`
+- `wrangler.jsonc` (the Hyperdrive ID, which is not a secret)
+- `docs/runbook.md`
 
-**Estimated scope:** Small
+**Estimated scope:** Medium
 
-## Task 17: Passkey reset script
+## Task 17: Cloudflare resources, and the blog live at `blog.jacked.dev`
 
-**Description:** Add `pnpm studio:reset`, which deletes every passkey and session so enrolment reopens.
+**Description:** Create the R2 bucket and the D1 database, set the Worker secrets, and make the one deploy from outside CI: the drawing Worker, then the site's Worker with `blog.jacked.dev` attached as a Custom Domain. Add the smoke test and run it against the blog. Record every step in the runbook.
 
 **Acceptance criteria:**
-- [x] After the script, the enrolment rule allows one new passkey
-- [x] Existing sessions stop working
-- [x] The script prints what it removed and no secret
+- [ ] The smoke test passes against `https://blog.jacked.dev`
+- [ ] The `workers.dev` address answers nothing, the drawing Worker has no address, and its CPU limit reads back as 5 seconds
+- [ ] A request shows up in Workers Logs as the app's JSON line
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/auth/reset.test.ts`
+- [ ] `pnpm smoke https://blog.jacked.dev`
+- [ ] API read-back of both Workers' settings
 
 **Dependencies:** Task 16
 
 **Files likely touched:**
-- `src/server/auth/reset.ts`, `src/server/auth/reset.test.ts`
-- `scripts/studio-reset.ts`, `package.json`, `README.md`
+- `wrangler.jsonc`, `workers/render/wrangler.jsonc`
+- `scripts/smoke.ts`
+- `docs/runbook.md`
 
-**Estimated scope:** Small
+**Estimated scope:** Medium
 
-## Checkpoint 2: module `owner-auth` complete
+## Task 18: Deploy from CI
 
-- [x] Success criteria 2, 3, 15 and 16 hold
-- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [x] Review agents have reported, and required findings are fixed
-- [x] Pull request 2 is open
-
----
-
-# Module 3: `studio-editor`
-
-## Task 18: Note list and new note
-
-**Description:** Show every note in the studio with its state, and add the button that creates a draft and opens it.
-
-From the module 2 review: the framework runs a server action by its id on any address, so the request-level guard does not cover one posted to `/` or `/studio/sign-in`. The browser test must post the create action's real id, with no session cookie, to an open address and see it refused.
-
-What the build showed: an action posted to `/` or `/studio/sign-in` is passed on by the framework to the page that owns it, `/studio`, where the request-level guard turns a signed-out caller away. So the browser test cannot reach the action's own check. `src/app/studio/actions.test.ts` covers that check instead, for every action the file exports, and fails when the check is removed.
+**Description:** Add a deploy job that runs on every push to `main` after the checks and browser tests: apply migrations, build, deploy the drawing Worker then the site's Worker, run the smoke test. One deploy at a time, never cancelled midway. The owner creates the CI token and adds it, with the owner role's connection string, as Actions secrets. Try one rollback and time it.
 
 **Acceptance criteria:**
-- [x] The list shows each note's title, state (draft, published, unpublished changes) and last edit, most recent first, with an empty state when there are none
-- [x] "New note" creates a draft with a free address and opens it
-- [x] The create action refuses when signed out
+- [ ] A merge to `main` deploys with no manual step, and the smoke test passes
+- [ ] The deploy cannot start unless the checks passed, and stops at a failing migration before anything is deployed
+- [ ] A rollback to the previous version takes under a minute, and the time is recorded
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
+- [ ] The first deploy run on `main`
+- [ ] The job's dependencies in the workflow, and the deploy script run locally with a failing migration
+- [ ] `wrangler rollback`, timed, then deploy forward again
 
 **Dependencies:** Task 17
 
 **Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`, `src/app/studio/actions.test.ts`, `src/server/log.ts`
-- `src/app/studio/(guarded)/page.tsx`, `src/components/studio/note-list.tsx`
+- `.github/workflows/ci.yml`
+- `package.json`
+- `docs/runbook.md`
 
 **Estimated scope:** Medium
 
-## Task 19: Save a draft with a version check
+## Task 19: Move `jacked.dev` and `www.jacked.dev`
 
-**Description:** Add the save path: parse the input, write it only if the note's version still matches, and log one line.
-
-From the module 1 review: Drizzle's error message for a failed query includes its parameters, which here means note text. Log the Postgres error code and the operation name, never the message.
-
-Decided while building: until a note is first published, its address follows its title on every save. Once it has an entry number the address stays put. Choosing an address by hand belongs to task 28, which will need a flag on the note so a chosen address stops following the title.
+**Description:** Once the placeholders are settled, replace the A records of `jacked.dev` and `www.jacked.dev` with Custom Domains of the Worker, turn on "Always Use HTTPS", and run the smoke test on both addresses. No other record changes, and the Vercel project is left alone.
 
 **Acceptance criteria:**
-- [x] A save with the current version stores the fields and raises the version by one
-- [x] A save with an old version is refused and the stored text is unchanged
-- [x] Oversized or malformed input is refused, and the log line holds the note id and outcome but no note text
+- [ ] The smoke test passes on both addresses
+- [ ] `www.jacked.dev` and `http://` each redirect once, with no loop
+- [ ] The zone's other records are unchanged (compared before and after)
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes src/app/studio`
+- [ ] `pnpm smoke https://jacked.dev`
+- [ ] DNS record list before and after
 
-**Dependencies:** Task 18
+**Dependencies:** Task 18, and the open question on placeholders
 
 **Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/server/notes/input.ts`, `src/server/notes/input.test.ts`, `src/server/notes/types.ts`
-- `src/app/studio/actions.test.ts`
-- `src/app/studio/actions.ts`, `src/server/log.ts`
+- `wrangler.jsonc`
+- `docs/runbook.md`
 
-**Estimated scope:** Medium
+**Estimated scope:** Small
 
-## Task 20: Editor page with autosave
+## Task 20: The owner's passkey, and launch checks
 
-**Description:** Build the editor page with the note's fields and a plain text area, driven by the autosave state machine.
-
-Found while building: a save sent after the session has ended is turned away by the request guard before the action runs, and reaches the editor as a failed request. The editor then asks the sign-in service whether there is a session, so it can say "your session has ended" and keep trying. Signing in from another tab is enough to get the text saved.
-
-The fields cannot be typed into until the page's script has taken over, because text typed before that would never be sent.
+**Description:** The owner sets the studio's setup token in Cloudflare, enrols a passkey at `blog.jacked.dev/studio/setup`, removes the token, and deletes the Cloudflare setup token. Then check the criteria that only the live site can show, fold the outcome into `spec/SPEC-studio.md`, and replace the README's "Before going live" with the runbook.
 
 **Acceptance criteria:**
-- [x] Text is saved within about a second of pausing, the status says so, and a reload shows it
-- [x] A refused save shows the conflict state, keeps the local text on screen and overwrites nothing
-- [x] Leaving with unsaved text asks first
+- [ ] The owner signs in to the live studio, and the setup page refuses afterwards
+- [ ] On the live site: a publish shows within five seconds, a caught unpublish is gone within ten, and a save completes within about a second of pausing
+- [ ] Success criteria 1–12 each have a recorded result
 
 **Verification:**
-- [x] Tests pass: `pnpm vitest run src/components/studio/autosave.test.ts`
-- [x] `pnpm test:e2e`, including a second tab that makes the first one stale
+- [ ] Manual with the owner
+- [ ] Timings recorded in the pull request
 
 **Dependencies:** Task 19
 
 **Files likely touched:**
-- `src/app/studio/(guarded)/notes/[id]/page.tsx`
-- `src/components/studio/note-editor.tsx`, `src/components/studio/save-status.tsx`, `src/components/studio/use-autosave.ts`
-- `src/components/studio/autosave.ts`, `src/components/studio/autosave.test.ts`
-- `e2e/editor.spec.ts`
+- `spec/SPEC-cloudflare-hosting.md`, `spec/SPEC-studio.md`
+- `README.md`, `docs/runbook.md`
 
 **Estimated scope:** Medium
 
-## Checkpoint 3a: after tasks 18 to 20
+## Checkpoint: Launch
 
-- [x] A note can be created, typed into and reloaded with its text intact
-
-## Task 21: CodeMirror editor
-
-**Description:** Replace the text area with CodeMirror, loaded only inside the studio, with shortcuts and buttons for the blocks notes use.
-
-Found while building: Tab is left unbound, so it always moves to the next control and the editor is never a keyboard trap. Lines are indented with Ctrl+] and Ctrl+[. The editor's look is a CodeMirror theme, because CodeMirror's own styles are outside the site's cascade layer and would win over rules in `globals.css`. Until the editor's script arrives the text is shown as plain text to read.
-
-**Acceptance criteria:**
-- [x] Undo, redo, bold, italic and link work from the keyboard, and buttons insert a TL;DR, a margin note and a code sample
-- [x] The editor has a label, and the keyboard can leave it without a mouse
-- [x] Autosave behaves exactly as in task 20
-
-**Verification:**
-- [x] `pnpm test:e2e`
-- [x] Manual check: keyboard-only pass through the editor
-
-**Dependencies:** Task 20
-
-**Files likely touched:**
-- `src/components/studio/markdown-editor.tsx`, `src/components/studio/editor-commands.ts`, `src/components/studio/editor-commands.test.ts`
-- `src/components/studio/note-editor.tsx`
-
-**Estimated scope:** Medium
-
-## Task 22: Live preview from the public renderer
-
-**Description:** Show the working text rendered by the same code as the public page, beside the editor on wide screens and as a second tab on narrow ones.
-
-How it was built: the preview is a server action that returns the rendered text, so the risk the plan named (falling back to a framed page) did not come up. The page renders the first preview itself. The note's two-column layout is now a container query on the sheet, so it follows the room the note has and not the window.
-
-**Acceptance criteria:**
-- [x] The preview's output for a note equals the public page's output for the same text
-- [x] The preview follows the text within about half a second of pausing
-- [x] Below 1024 pixels the editor and preview are two tabs
-
-**Verification:**
-- [x] `pnpm test:e2e`
-- [x] Manual check: screenshots at 390 and 1440 pixels
-
-**Dependencies:** Task 21
-
-**Files likely touched:**
-- `src/app/studio/actions.ts`
-- `src/components/studio/preview.tsx`, `src/components/studio/note-editor.tsx`
-- `src/server/notes/input.ts`, `src/server/notes/types.ts`, `e2e/preview.spec.ts`
-- `src/app/globals.css`
-
-**Estimated scope:** Medium
-
-## Task 23: Revisions taken while editing
-
-**Description:** Make the save path store a revision when the last one is more than ten minutes old.
-
-Decided while building: a copy of any kind counts towards the ten minutes, so a save soon after a publish keeps nothing. The same text is never kept twice in a row. A save that changes nothing writes nothing at all: no new version, no new date.
-
-Changed after review: the copy holds the text the save replaces, not the text it stores. Keeping the stored text lost the last text of a sitting, because the next sitting's first keystroke was the save that was "due". The first save of a note therefore keeps nothing, since it replaces no text. The criteria below are reworded to match; ADR-002 has the reasoning.
-
-**Acceptance criteria:**
-- [x] Saves of changed text less than ten minutes apart leave one revision
-- [x] A save more than ten minutes after the last revision leaves another, holding the text it replaced
-- [x] A save that changes nothing leaves none
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes` (the clock is passed in)
-
-**Dependencies:** Task 22
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-
-**Estimated scope:** Small
-
-## Task 24: History panel with view and restore
-
-**Description:** List a note's revisions, show any of them rendered, and restore one.
-
-**Acceptance criteria:**
-- [x] The panel lists every revision with its time and why it was taken, and shows the selected one rendered
-- [x] Restoring replaces the working text, and the replaced text is stored as a revision first
-- [x] A restore from a stale tab is refused
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
-
-**Found while building:**
-- A restore names the version it replaces, as a save does. The editor saves what was typed first and refuses to restore while any of it is still unsaved, so a restore never discards text the site has not stored.
-- After a restore the page loads again. The editor's undo history belongs to the replaced text, and reloading is the sure way to drop it.
-- The text a restore replaces is not kept a second time when the newest copy already holds it.
-- From 1024 pixels up there is now one switch beside the editor: Preview or History. The earlier test that said "nothing to switch" was rewritten for that.
-
-**Dependencies:** Task 23
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`
-- `src/components/studio/history.tsx`, `e2e/history.spec.ts`
-
-**Estimated scope:** Medium
-
-## Task 24b: Delete a note that was never published
-
-**Description:** Add a delete action for drafts that have never been public. Added after the plan was approved, numbered 24b so later task numbers stay as they are.
-
-**Acceptance criteria:**
-- [x] A never-published note is deleted, with its revisions, after a confirmation
-- [x] A note that has an entry number is refused, whether it is public now or not
-- [x] The action refuses when signed out
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
-
-**Found while building:**
-- The rule is part of the delete statement itself (`where no is null`), so a note published at the same moment is not deleted.
-- A note that is already gone counts as deleted: the editor leaves for the list either way.
-- The framework hides a page that is left and shows the same page again on the way back. Testing "Back after a delete" showed the editor had been written as if leaving destroyed it: after any return to a note, the text editor showed the text the page first loaded and every save was refused as out of date. Fixed in its own commit, with `e2e/return.spec.ts`. The same behaviour kept visited studio pages hidden in the document after signing out, and brought the notes list back out of date; both fixed there too.
-- A deleted note's page says so if Back brings it back as it was left, and is "not found" if the site is asked for it again.
-- Browser tests must not match hidden pages: `getByRole` leaves them out, `getByText` and `getByLabel` do not.
-
-**Dependencies:** Task 24
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`
-- `src/components/studio/note-editor.tsx`
-
-**Estimated scope:** Small
-
-## Task 25: Keyboard, screen-size and accessibility pass
-
-**Description:** Add `@axe-core/playwright`. Check the sign-in, setup, list and editor pages with axe, the keyboard and four screen widths, and fix what is found.
-
-**Acceptance criteria:**
-- [x] axe reports no serious or critical violation on the four pages
-- [x] Every control is reachable and usable from the keyboard, with a visible focus mark
-- [x] The pages hold together at 320, 768, 1024 and 1440 pixels
-
-**Verification:**
-- [x] `pnpm test:e2e` (an accessibility test per page)
-- [x] Manual check: screenshots at the four widths
-
-**Found while building:**
-- axe reports nothing, at any impact, on the sign-in page, the setup page (closed, and open with a refused token), the list, and the editor while writing, previewing, reading history and showing a save problem, at 320, 768, 1024 and 1440 pixels. A test puts a fault into a page to prove the check can find one.
-- axe cannot judge the contrast of text over the page's grid, because the grid is a background image. `src/styles/theme.test.ts` checks every text colour against every surface by calculation.
-- Every control is a Tab stop, in reading order, with a focus mark. The text editor draws its mark on its frame.
-- One change came out of the screenshots: at 320 pixels a note's address broke in the middle of a word. It now breaks at a hyphen where it can.
-- Not checked: a real phone, Safari, and any screen reader.
-
-**Dependencies:** Task 24b
-
-**Files likely touched:**
-- `e2e/a11y.spec.ts`, `package.json`
-- Studio components, as the findings require
-
-**Estimated scope:** Medium
-
-## Checkpoint 3: module `studio-editor` complete
-
-- [x] Success criteria 4, 5, 6, 10, 13, 14 and 19 hold
-- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [x] Review agents, including the accessibility agent, have reported, and required findings are fixed
-- [x] Pull request 3 is open (number 4 on GitHub)
-
-What the three reviews changed, beyond the tasks above:
-
-- **Saving.** A save whose answer is lost is sent again before any newer text, and the server answers a repeat of stored text as saved. The row is locked for a save, a restore and a delete. A delete carries the note's version. "Save now" keeps sending until nothing is waiting. The question the browser asks before leaving with unsaved text now outlives a page being hidden. (ADR-002, ADR-006)
-- **Rendering.** A render stops after four seconds or a hundred levels of nesting, and the studio says so instead of failing. The highlighter moved to Shiki's JavaScript engine so the limit can stop it. The preview asks for one render at a time. (ADR-005)
-- **Sign-in.** A failed session lookup no longer puts the session token in the log or in the error. Signing out in one tab takes the studio off the screen in the others.
-- **Accessibility.** The save line and its problem notice are reachable and announced; focus moves to a chosen history copy; the formatting buttons are a group with visible shortcuts; delete asks in a dialog whose first button keeps the draft; nothing sits under the sticky bar at 320 pixels; long words wrap.
-- **History.** The list shows the 500 newest copies and says so when there are more.
-
-Left for later, none of it required by the spec: a worker thread for rendering, paging for copies older than the newest 500, a longer passkey timeout, page titles per note, an announcement after a delete, `aria-invalid` on the setup token, and dates written out for screen readers.
-
-For module 4: publishing must render the note within a stricter limit than the preview's before it makes anything public.
-
----
-
-# Module 4: `publishing`
-
-## Task 26: Publish and republish from the studio
-
-**Description:** Add the publish action and the bar that shows a note's state. Publishing refreshes the `notes` cache tag.
-
-From the module 1 review: the browser test must visit a draft's address before publishing it, because the framework stores that "not found" answer. Publishing text that has not changed must not add a revision or move the updated date.
-
-From the module 3 review: before a note is published it is drawn on half the time a public page allows, and refused if the renderer gives up. The editor saves first and publishes the version it holds.
-
-**Acceptance criteria:**
-- [x] Within five seconds of publishing, the note page, the notes index, the home page, the feed, the sitemap, `llms.txt` and the `.md` copy show the note
-- [x] Editing a published note leaves all of those unchanged, and the studio says there are unpublished changes
-- [x] Publishing again updates them and keeps the entry number
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
-
-**Dependencies:** Task 25
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`
-- `src/components/studio/publish-bar.tsx`, `e2e/publish.spec.ts`
-
-**Estimated scope:** Medium
-
-## Task 27: Unpublish
-
-**Description:** Add the action that takes a note off the public site.
-
-**Acceptance criteria:**
-- [x] Within five seconds the note's address returns "not found" and it is gone from every public list
-- [x] The note keeps its entry number and gets it back when published again
-- [x] The action asks for confirmation and refuses when signed out
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
-
-**Dependencies:** Task 26
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/studio/actions.ts`, `src/components/studio/publish-bar.tsx`
-- `e2e/publish.spec.ts`
-
-**Estimated scope:** Small
-
-## Task 28: Change a published note's address
-
-**Description:** Add the action that changes a note's address and writes a redirect, and make the public note route follow redirects.
-
-From task 19: a never-published note's address follows its title on every save. This task lets the owner choose an address, so it adds a flag on the note that stops a chosen address from following the title. For a note with no entry number, the change writes no redirect.
-
-**Acceptance criteria:**
-- [x] The old address answers with a permanent redirect to the new one
-- [x] An address used by another note or another note's redirect is refused, and nothing changes
-- [x] Changing an address back cannot cause a redirect loop (reworded in review, see below)
-
-**Verification:**
-- [x] Tests pass: `pnpm vitest run src/server/notes`
-- [x] `pnpm test:e2e`
-
-**Dependencies:** Task 27
-
-**Files likely touched:**
-- `src/server/notes/notes.ts`, `src/server/notes/notes.test.ts`
-- `src/app/notes/[slug]/page.tsx`
-- `src/app/studio/actions.ts`, `src/components/studio/publish-bar.tsx`
-
-**Estimated scope:** Medium
-
-## Checkpoint 4a: after tasks 26 to 28
-
-- [x] Success criteria 7, 9 and 11 hold in the browser tests
-
-## Task 29: Release checks and setup instructions
-
-**Description:** Add the script-weight check, triage the dependency audit, and write the setup instructions.
-
-Changed while building:
-
-- The check is a browser test, `e2e/script-weight.spec.ts`, and not a script. CI already runs the browser tests, so the workflow file did not need to change. It also fails if any of the editor's code reaches a public page.
-- The spec's figure of 134 kB could not be reproduced. Measured as a browser loads the page, the site before the studio (commit 1c95fea on `main`) loaded 139.1 kB on the home page and 142.8 kB on the notes pages. Now they load 139.7 kB and 143.4 kB: 0.6 kB more. The limit is each page's earlier figure plus 2 kB.
-- The audit reports one moderate finding and nothing higher. ADR-007 explains it.
-
-**Acceptance criteria:**
-- [x] A check fails when a public page loads more than 2 kB above what it loaded before the studio, and passes now
-- [x] `pnpm audit --prod` shows no high or critical finding that is not explained in `docs/decisions/`
-- [x] The README covers the environment variables, migrating, seeding, enrolling a passkey and resetting
-
-**Verification:**
-- [x] `pnpm test:e2e script-weight` against the built site
-- [x] `pnpm audit --prod`
-
-**Dependencies:** Task 28
-
-**Files likely touched:**
-- `scripts/measure-public-js.mjs`, `.github/workflows/ci.yml`
-- `README.md`, `.env.example`
-
-**Estimated scope:** Small
-
-## Checkpoint 4: Studio V1 complete
-
-- [x] All 19 success criteria hold, or are listed as unverified with the reason
-- [x] `pnpm check`, `pnpm build` and `pnpm test:e2e` pass
-- [x] Review agents have reported, and required findings are fixed
-- [x] Pull request 4 is open (number 5 on GitHub)
-
-Success criteria that hold with a qualification, or are unverified:
-
-- **7** (public within five seconds) holds in the browser tests for every change but one. A page that was being rebuilt at the moment of the change shows the note as it was for about six seconds.
-- **11** (permanent redirect) holds. Added in review: a note cannot move back to an address it left.
-- **12** (script weight) holds against the measured figures, 139.1 kB and 142.8 kB, not the spec's 134 kB, which could not be reproduced.
-- **13** (keyboard and axe) holds in the browser tests. No screen reader has been tried.
-- Unverified everywhere: a real phone, Safari, Neon, and Vercel. On Vercel that includes the refresh that runs six seconds after a change.
-
-What the two reviews of module 4 changed:
-
-- **The later refresh.** Two were written, at two seconds and at six. The framework only ever sent the last, because a refresh asked for after the response waits for all the work left there. The code, its test and ADR-007 now say one, at six seconds. The action no longer answers "could not publish" when the change is stored and only the later refresh could not be arranged.
-- **Moving back.** The plan had a note move back to an old address, with the redirect there removed. A browser that had followed the redirect then gave up with "too many redirects" at both addresses, reproduced in Chromium. A note with an entry number can no longer move back to an address it left (ADR-007 gives the alternatives).
-- **A tab left open.** A save now reports the note's entry number and whether its address was chosen, so a tab that was open while the note was published in another stops offering to delete it.
-- **History.** The list is read again after a publish or an unpublish, so "Public now" is on the right copy.
-- **Tests.** Added: the shorter limit a publish draws on, a note moved while it has a number but is not public, publishing text typed a moment before, and the tab left open.
-- **Recorded, not changed.** Under `next start` an unpublished note's stored page can come back after a restart without a build (ADR-007). The framework stores one "not found" per address asked for (ADR-003).
+- [ ] Security review of the live configuration, findings fixed
+- [ ] Pull request opened, CI green, deployed
