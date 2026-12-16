@@ -18,13 +18,16 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:app-role": "tsx --env-file-if-exists=.env.local scripts/db-app-role.ts",
     "e2e:prepare": "tsx e2e/prepare.ts",
     "test:e2e": "playwright test",
     "studio:reset": "tsx --env-file-if-exists=.env.local scripts/studio-reset.ts",
     "cf:typegen": "wrangler types cloudflare-env.d.ts --env-interface CloudflareEnv --env-file .env.example -c wrangler.jsonc -c workers/render/wrangler.jsonc",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "tsx scripts/cf-preview.ts",
-    "cf:size": "tsx scripts/cf-size.ts"
+    "cf:size": "tsx scripts/cf-size.ts",
+    "cf:deploy": "tsx scripts/deploy.ts",
+    "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke/run.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.28",
