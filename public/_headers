@@ -1,0 +1,13 @@
+# Headers for the files Cloudflare serves straight from static assets, without
+# running the Worker: next.config.ts headers() never sees these requests.
+# https://developers.cloudflare.com/workers/static-assets/headers/
+
+# The build names these files by their content, so a browser can keep them for
+# good instead of asking again on every visit. This is Next's own default when
+# it serves them; Cloudflare's default is to revalidate every time.
+/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000; includeSubDomains

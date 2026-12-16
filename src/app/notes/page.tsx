@@ -5,6 +5,13 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { publishedNotes } from "@/server/notes/public";
 
+/*
+  Drawn for each request from the cached notes (src/server/notes/public.ts), so nothing here reads the
+  database at build time and a publish shows on the next visit.
+  https://nextjs.org/docs/app/guides/caching-without-cache-components#dynamic
+*/
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Notes",
   description: "Every write-up in the log, newest first.",

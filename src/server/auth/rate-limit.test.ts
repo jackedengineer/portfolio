@@ -63,6 +63,27 @@ describe("limits on sign-in and enrolment attempts", async () => {
     expect(response.status).toBe(429);
   });
 
+  describe("on Cloudflare", () => {
+    const onCloudflare = createAuth(db, { ...testAuthSettings, clientAddressHeader: "cf-connecting-ip" });
+    const from = (path: string, cloudflareSays: string, callerSays: string) =>
+      onCloudflare.handler(
+        new Request(`${testAuthSettings.siteUrl}/api/auth${path}`, {
+          headers: { origin: testAuthSettings.siteUrl, "cf-connecting-ip": cloudflareSays, "x-forwarded-for": callerSays },
+        }),
+      );
+
+    it("counts by the address Cloudflare gives, whatever the caller puts in x-forwarded-for", async () => {
+      const seen: number[] = [];
+      for (let i = 0; i < 11; i += 1) seen.push((await from(enrol, "203.0.113.9", `198.51.100.${i}`)).status);
+      expect(seen[10]).toBe(429);
+    });
+
+    it("cannot be made to spend someone else's attempts", async () => {
+      for (let i = 0; i < 11; i += 1) await from(enrol, "203.0.113.9", "198.51.100.7");
+      expect((await from(enrol, "198.51.100.7", "203.0.113.9")).status).toBe(403);
+    });
+  });
+
   it("accepts attempts again once the window has passed", async () => {
     await statuses(enrol, 11);
     await db.execute(sql`update rate_limit set last_request = last_request - ${(ATTEMPT_WINDOW_SECONDS + 1) * 1000}`);

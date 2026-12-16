@@ -17,6 +17,12 @@ export type AuthSettings = {
   /** The site's public address. Passkeys are bound to its host. */
   siteUrl: string;
   siteName: string;
+  /**
+   * The one request header that holds the caller's address, for the rate limits. It must be one the host sets
+   * and a caller cannot: `cf-connecting-ip` on Workers (src/server/auth/instance.ts). Under Node it is
+   * `x-forwarded-for`.
+   */
+  clientAddressHeader: "cf-connecting-ip" | "x-forwarded-for";
 };
 
 export const SESSION_DAYS = 7;
@@ -88,6 +94,8 @@ export function createAuth(db: Database, settings: AuthSettings) {
     advanced: {
       cookiePrefix: "studio",
       useSecureCookies: secure,
+      // https://www.better-auth.com/docs/concepts/rate-limit#connecting-ip-address
+      ipAddress: { ipAddressHeaders: [settings.clientAddressHeader] },
     },
     plugins: [
       enrolmentPlugin({ db, setupToken: settings.setupToken, secure }),

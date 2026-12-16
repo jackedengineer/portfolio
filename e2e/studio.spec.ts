@@ -43,11 +43,10 @@ test.describe("the studio's list of notes", () => {
     await expect(page.getByRole("link", { name: /Untitled/ }).first()).toContainText("Draft");
 
     /*
-      The same action, with its real id, sent by someone with no session: once
-      to the studio's own address and once to pages the request-level guard
-      leaves open. None of them may create a note. The framework passes an
-      action posted to another page on to the page that owns it, which is
-      behind the guard. The action's own check is tested in actions.test.ts.
+      The same action, with its real id, sent by someone with no session: to
+      the studio's own address and to pages outside the studio's guard. None
+      of them may create a note. Every action checks the session itself
+      (actions.test.ts), and this one sends a visitor with none to sign-in.
 
       The empty storage state is deliberate. Without it this context is given
       the owner's cookie from test.use above, and the replay is not signed out.
@@ -64,9 +63,8 @@ test.describe("the studio's list of notes", () => {
       expect(response.headers()["x-action-redirect"] ?? "", path).not.toContain("/studio/notes/");
       expect(await response.text(), path).not.toContain("/studio/notes/");
     }
-    const guarded = await anonymous.post("/studio", { headers, data: action.postData() ?? "[]", maxRedirects: 0 });
-    expect(guarded.status()).toBe(307);
-    expect(guarded.headers().location).toBe("/studio/sign-in");
+    const refused = await anonymous.post("/studio", { headers, data: action.postData() ?? "[]", maxRedirects: 0 });
+    expect(refused.headers()["x-action-redirect"]).toMatch(/^\/studio\/sign-in;/);
     expect(await noteCount()).toBe(before + 1);
     await anonymous.dispose();
   });

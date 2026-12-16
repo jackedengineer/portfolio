@@ -12,20 +12,11 @@ import { site } from "@content/site";
 type Props = { params: Promise<{ slug: string }> };
 
 /*
-  A note published after the build is not in the list below. Its first visitor
-  waits for the whole page, which is then stored like the prebuilt ones. Waiting
-  is what lets an unknown or unpublished address answer with a real 404.
-  https://nextjs.org/docs/app/api-reference/file-conventions/route-segment-config/ensureStatic#navigation
+  Drawn for each request from the cached notes (src/server/notes/public.ts), so nothing here reads the
+  database at build time and a publish shows on the next visit.
+  https://nextjs.org/docs/app/guides/caching-without-cache-components#dynamic
 */
-export const ensureStatic = "navigation";
-
-/** The build needs at least one address. With nothing published yet, this one stands in and is "not found". */
-const NO_NOTES_YET = "no-notes-yet";
-
-export async function generateStaticParams() {
-  const notes = await publishedNotes();
-  return notes.length > 0 ? notes.map((note) => ({ slug: note.slug })) : [{ slug: NO_NOTES_YET }];
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const note = await publishedNote((await params).slug);

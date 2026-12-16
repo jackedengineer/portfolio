@@ -34,3 +34,19 @@ In the studio a refusal is an answer, not an error. `renderForStudio` returns `t
 - Public pages are highlighted by the JavaScript engine too. If a grammar ever differs between the engines, it would show there.
 - The time limit relies on `node:vm` behaving on the host as it does locally. That is not verified on Vercel until the first deploy.
 - A save can still wait behind one preview, for at most the limit.
+
+## Update, 2026-12-15: a drawing Worker, and the time kept by the caller
+
+The site moved to Cloudflare Workers (ADR-008), which have no `node:vm`. The renderer is split in two, and the time limit moved to the caller's clock.
+
+- **Markdown to tree** (`src/lib/markdown-tree.ts`) carries the parser and the highlighter. It runs in the drawing Worker, `jacked-render` (`workers/render`), which has no address and a CPU limit of 5 seconds. The site's Worker reaches it through its `RENDER` binding. Shiki is built from its core with only the fifteen languages the site highlights, so the drawing Worker is 0.3 MiB compressed.
+- **Tree to page** (`src/lib/markdown.tsx`) is what the site carries: the components and the step from an HTML tree to React elements. The site's Worker went from 4.7 to 2.1 MiB, and `pnpm cf:size` fails if any Markdown library turns up in it again.
+- **One function draws for the whole site**, `draw()` in `src/server/render/draw.ts`: the public note page, and the studio's preview, history and publishing. It answers `drawn`, `too-heavy` or `could-not`, and logs the length and the time, never the text.
+- **The caller keeps the time.** Both Workers run on one thread, so nothing can cut a drawing short while it runs. The site's clock does move across the call, so `draw()` measures how long it took, and an answer after the limit (4 seconds, 2 for publishing) is `too-heavy` even if it was drawn. A drawing the platform ends at its CPU limit arrives as an error after the limit, which is `too-heavy` too. A quick error is `could-not`. A timer also stops the wait at the limit, for a drawing Worker that answers on another thread or not at all.
+- **Text nested too deep** is an answer from the drawing Worker, not an error, because an error crossing the binding loses its kind.
+- **Without the binding**, a production build refuses, and tests and `pnpm dev` draw in process with the `node:vm` limit, in `src/lib/markdown-inline.ts`. The in-process branch is tested on `NODE_ENV` alone, so a production build leaves it out.
+- **The public drawing is cached** under the note's address and the time the text readers see was published, with no tag and no timed refresh: a new version is a new entry, so an entry never goes out of date. It takes its text from the note the page already found, not from a read of its own: a cached read inside another skips the cache, so it could see a newer note than the page did and store nothing for a live note (found in review, fixed with a test). A drawing that fails is not cached.
+
+On the local Workers runtime the drawing Worker's CPU limit is not enforced. Whether the platform ends a long drawing at 5 seconds, and how that arrives at the site, is checked on the live site (task 17). Until then the measured time is what keeps the limit. A drawing still holds the thread for as long as it runs, so a slow one delays other requests on that isolate.
+
+Every sample note was drawn through the new path, and through JSON as the cache and the binding carry it, and matched the old output byte for byte.

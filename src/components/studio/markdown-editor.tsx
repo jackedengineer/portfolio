@@ -1,6 +1,6 @@
 "use client";
 
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, type TransactionSpec } from "@codemirror/state";
@@ -87,7 +87,21 @@ type Props = {
   /** The id of the sentence that says why, which is on the page only while `invalid` is true. */
   problemId: string;
   onChange: (text: string) => void;
+  /**
+   * Where the editor leaves its text, caret and undo history when it is taken
+   * down, and finds them when it is put up again: the note's desk, which
+   * outlives the page.
+   */
+  memory: { keptEditor: () => unknown; keepEditor: (json: unknown) => void };
 };
+
+/** What the editor keeps besides the text: the undo history. */
+const KEPT_FIELDS = { history: historyField };
+
+/** The kept editor, if it holds the text the editor is opened with. Anything else is not the same note's editor. */
+function keptFor(json: unknown, text: string): unknown {
+  return typeof json === "object" && json !== null && "doc" in json && json.doc === text ? json : null;
+}
 
 /** Where the bar at the top of the window ends. The caret is kept below it. */
 const underTheBar = () => ({ top: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0 });
@@ -96,58 +110,49 @@ const underTheBar = () => ({ top: parseFloat(getComputedStyle(document.documentE
  * The Markdown editor. It is only ever loaded inside the studio, and only in
  * a browser, which is why it may ask what kind of keyboard it is talking to.
  */
-export function MarkdownEditor({ initialText, labelledBy, invalid, problemId, onChange }: Props) {
+export function MarkdownEditor({ initialText, labelledBy, invalid, problemId, onChange, memory }: Props) {
   const keysId = useId();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const opened = useRef({ initialText, onChange });
+  const opened = useRef({ initialText, onChange, memory });
   /** The part of the editor's setup that changes after it is made: whether the text is marked as wrong. */
   const [validity] = useState(() => new Compartment());
   // The keys are bound as "Mod": Command on Apple keyboards and Control on the rest.
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const mod = mac ? "Cmd" : "Ctrl";
-  /** The text, cursor and undo history as they were when the page was last hidden. */
-  const kept = useRef<EditorState | null>(null);
   useEffect(() => {
     opened.current.onChange = onChange;
   }, [onChange]);
 
   useEffect(() => {
     if (!host.current) return;
+    const extensions = [
+      history(),
+      keys,
+      markdown(),
+      syntaxHighlighting(marks),
+      look,
+      EditorView.lineWrapping,
+      // The window scrolls, not the editor, and the editor would otherwise take the window's very top as free.
+      EditorView.scrollMargins.of(underTheBar),
+      placeholder("Write the note in Markdown."),
+      EditorView.contentAttributes.of({
+        "aria-labelledby": labelledBy,
+        "aria-multiline": "true",
+        spellcheck: "true",
+        autocapitalize: "sentences",
+      }),
+      validity.of(EditorView.contentAttributes.of({ "aria-describedby": keysId })),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) opened.current.onChange(update.state.doc.toString());
+      }),
+    ];
+    const { initialText: text, memory: desk } = opened.current;
+    const kept = keptFor(desk.keptEditor(), text);
     const created = new EditorView({
       parent: host.current,
-      /*
-        The framework hides a page that is left and shows the same page again on
-        the way back. The editor is taken down while hidden and put back exactly
-        as it was, not as the page first loaded it.
-        https://nextjs.org/docs/app/guides/preserving-ui-state
-      */
-      state:
-        kept.current ??
-        EditorState.create({
-          doc: opened.current.initialText,
-          extensions: [
-            history(),
-            keys,
-            markdown(),
-            syntaxHighlighting(marks),
-            look,
-            EditorView.lineWrapping,
-            // The window scrolls, not the editor, and the editor would otherwise take the window's very top as free.
-            EditorView.scrollMargins.of(underTheBar),
-            placeholder("Write the note in Markdown."),
-            EditorView.contentAttributes.of({
-              "aria-labelledby": labelledBy,
-              "aria-multiline": "true",
-              spellcheck: "true",
-              autocapitalize: "sentences",
-            }),
-            validity.of(EditorView.contentAttributes.of({ "aria-describedby": keysId })),
-            EditorView.updateListener.of((update) => {
-              if (update.docChanged) opened.current.onChange(update.state.doc.toString());
-            }),
-          ],
-        }),
+      // Put back as it was left, undo history and all, when the note's desk kept it. Otherwise opened afresh.
+      state: kept ? EditorState.fromJSON(kept, { extensions }, KEPT_FIELDS) : EditorState.create({ doc: text, extensions }),
     });
     view.current = created;
     // A click on a label focuses a form field by itself, but not an editor like this one.
@@ -156,7 +161,7 @@ export function MarkdownEditor({ initialText, labelledBy, invalid, problemId, on
     label?.addEventListener("click", focus);
     return () => {
       label?.removeEventListener("click", focus);
-      kept.current = created.state;
+      desk.keepEditor(created.state.toJSON(KEPT_FIELDS));
       created.destroy();
       view.current = null;
     };

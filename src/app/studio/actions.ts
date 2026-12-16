@@ -6,7 +6,7 @@ import { after } from "next/server";
 
 import { getDb } from "@/db/client";
 import type { NoteId } from "@/db/ids";
-import { RENDER_BUDGET_MS } from "@/lib/markdown";
+import { RENDER_BUDGET_MS } from "@/lib/markdown-shared";
 import { SIGN_IN_PATH } from "@/server/auth/paths";
 import { currentOwner } from "@/server/auth/session";
 import { errorCode, logEvent } from "@/server/log";
@@ -48,9 +48,10 @@ import type {
 } from "@/server/notes/types";
 
 /*
-  Every action here checks the session itself, first. The framework runs an
-  action by its id on whatever address the request names, so the guard in
-  front of /studio does not cover one posted to another page.
+  Every action here checks the session itself, first. Nothing stands in front
+  of the studio, and the framework runs an action by its id on whatever
+  address the request names, so a page's own check does not cover one posted
+  to another page. actions.test.tsx holds every action to it.
   https://nextjs.org/docs/app/guides/authentication#server-actions
 */
 

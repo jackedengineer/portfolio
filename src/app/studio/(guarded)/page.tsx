@@ -26,7 +26,8 @@ export default async function StudioPage() {
         </>
       }
     >
-      <RefreshOnReturn />
+      {/* A mark of its own for each drawing of this page, which tells Back's copy from a fresh visit. */}
+      <RefreshOnReturn drawn={crypto.randomUUID()} />
       <NoteList notes={notes} />
     </StudioFrame>
   );

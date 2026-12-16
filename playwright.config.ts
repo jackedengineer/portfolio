@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+
 import { defineConfig, devices } from "@playwright/test";
 
 import { E2E_SECRET, E2E_SETUP_TOKEN } from "./e2e/data";
@@ -12,11 +14,25 @@ if (!databaseUrl) {
 }
 
 /*
-  The tests run against the production build on a real Postgres. The server
-  command empties the database, migrates and seeds it before building, because
-  the build reads the database.
+  The tests run against what is deployed: both Workers, built for production
+  and run by the Workers runtime (wrangler dev), on a real Postgres reached
+  through a local Hyperdrive. The server command empties the database,
+  migrates and seeds it, builds, then starts both Workers.
   https://playwright.dev/docs/test-webserver
 */
+
+/** What the Workers read at run time, test-only values all. They guard nothing but the throwaway database above. */
+const testEnv = {
+  DATABASE_URL: databaseUrl,
+  NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
+  BETTER_AUTH_SECRET: E2E_SECRET,
+  STUDIO_SETUP_TOKEN: E2E_SETUP_TOKEN,
+};
+
+/** wrangler dev reads a Worker's variables from a file. It lives in .wrangler, which git ignores. */
+const ENV_FILE = ".wrangler/e2e.env";
+mkdirSync(".wrangler", { recursive: true });
+writeFileSync(ENV_FILE, `${Object.entries(testEnv).map(([name, value]) => `${name}=${value}`).join("\n")}\n`);
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.spec.ts",
@@ -32,18 +48,11 @@ export default defineConfig({
     { name: "chromium", dependencies: ["enrol"], use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {
-    command: `pnpm e2e:prepare && pnpm build && pnpm exec next start -p ${PORT}`,
+    command: `pnpm e2e:prepare && pnpm cf:build && pnpm cf:preview --env-file ${ENV_FILE} --port ${PORT}`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
-    timeout: 240_000,
-    env: {
-      E2E_DATABASE_URL: databaseUrl,
-      DATABASE_URL: databaseUrl,
-      NEXT_PUBLIC_SITE_URL: `http://localhost:${PORT}`,
-      NEXT_TELEMETRY_DISABLED: "1",
-      // Test-only values. They guard nothing but the throwaway database above.
-      BETTER_AUTH_SECRET: E2E_SECRET,
-      STUDIO_SETUP_TOKEN: E2E_SETUP_TOKEN,
-    },
+    timeout: 600_000,
+    // The build reads NEXT_PUBLIC_SITE_URL, and the database step reads E2E_DATABASE_URL.
+    env: { ...testEnv, E2E_DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
   },
 });

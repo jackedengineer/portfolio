@@ -1,13 +1,23 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { MAX_DEPTH, renderMarkdown } from "./markdown";
+import { pageOf } from "./markdown";
+import { drawInProcess } from "./markdown-inline";
+import { MAX_DEPTH } from "./markdown-shared";
+import { drawTree } from "./markdown-tree";
 
-async function html(markdown: string): Promise<string> {
-  return renderToStaticMarkup((await renderMarkdown(markdown)).content);
+/** Draw a text and turn it into the page, through JSON as the cache and the drawing Worker's answer do. */
+async function rendered(markdown: string) {
+  const answer = await drawInProcess(markdown);
+  if (answer.status !== "drawn") throw new Error(`not drawn: ${answer.status}`);
+  return pageOf(JSON.parse(JSON.stringify(answer.drawing)));
 }
 
-describe("renderMarkdown", () => {
+async function html(markdown: string): Promise<string> {
+  return renderToStaticMarkup((await rendered(markdown)).content);
+}
+
+describe("drawing a note", () => {
   it("renders the TL;DR block", async () => {
     const out = await html(":::tldr\nOne row, three states.\n:::");
     expect(out).toContain('class="note-tldr"');
@@ -71,7 +81,7 @@ describe("renderMarkdown", () => {
   });
 
   it("lists second-level headings for the table of contents", async () => {
-    const { toc } = await renderMarkdown("## What a request stores\n\nText.\n\n### Detail\n\n## Merging creates the match");
+    const { toc } = await rendered("## What a request stores\n\nText.\n\n### Detail\n\n## Merging creates the match");
     expect(toc).toEqual([
       { id: "what-a-request-stores", text: "What a request stores" },
       { id: "merging-creates-the-match", text: "Merging creates the match" },
@@ -79,38 +89,47 @@ describe("renderMarkdown", () => {
   });
 });
 
-describe("the limits on rendering", () => {
-  const refused = (reason: string) => ({ name: "RenderRefused", reason });
-
+describe("the limits on drawing", () => {
   it("gives up on text the parser cannot finish in time", async () => {
     // Emphasis nested this deep costs the parser the square of its length: minutes, left alone.
     const slow = `${"*a ".repeat(20_000)}b${" a*".repeat(20_000)}`;
     const start = performance.now();
-    await expect(renderMarkdown(slow, { withinMs: 200 })).rejects.toMatchObject(refused("too-slow"));
+    expect(await drawInProcess(slow, 200)).toEqual({ status: "too-slow" });
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   it("gives up on a code block the highlighter cannot finish in time", async () => {
     const slow = `\`\`\`md\n${"*a ".repeat(16_000)}\n\`\`\``;
     const start = performance.now();
-    await expect(renderMarkdown(slow, { withinMs: 300 })).rejects.toMatchObject(refused("too-slow"));
+    expect(await drawInProcess(slow, 300)).toEqual({ status: "too-slow" });
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   it("renders as before once it has given up", async () => {
     const note = "Some *words*.\n\n```ts\nconst a: number = 1;\n```";
     const before = await html(note);
-    await expect(renderMarkdown("*a ".repeat(60_000), { withinMs: 50 })).rejects.toMatchObject(refused("too-slow"));
-    await expect(renderMarkdown(`\`\`\`md\n${"*a ".repeat(16_000)}\n\`\`\``, { withinMs: 50 })).rejects.toMatchObject(
-      refused("too-slow"),
-    );
+    expect(await drawInProcess("*a ".repeat(60_000), 50)).toEqual({ status: "too-slow" });
+    expect(await drawInProcess(`\`\`\`md\n${"*a ".repeat(16_000)}\n\`\`\``, 50)).toEqual({ status: "too-slow" });
     expect(await html(note)).toBe(before);
   });
 
   it("refuses text nested deeper than a page can be", async () => {
-    await expect(renderMarkdown(`${">".repeat(MAX_DEPTH)} a`)).rejects.toMatchObject(refused("too-deep"));
+    expect(await drawInProcess(`${">".repeat(MAX_DEPTH)} a`)).toEqual({ status: "too-deep" });
     // Deep enough to run the parser out of stack, which is the same answer.
-    await expect(renderMarkdown(`${">".repeat(4_000)} a`)).rejects.toMatchObject(refused("too-deep"));
+    expect(await drawInProcess(`${">".repeat(4_000)} a`)).toEqual({ status: "too-deep" });
+  });
+
+  it("answers the same way where the drawing Worker runs it, with no time limit of its own", async () => {
+    expect(await drawTree(`${">".repeat(MAX_DEPTH)} a`)).toEqual({ status: "too-deep" });
+    expect(await drawTree(`${">".repeat(4_000)} a`)).toEqual({ status: "too-deep" });
+    const answer = await drawTree("Some *words*.");
+    expect(answer.status).toBe("drawn");
+  });
+
+  it("leaves where each part came from out of the tree, which nothing reads", async () => {
+    const answer = await drawInProcess("## A heading\n\nSome *words*.");
+    if (answer.status !== "drawn") throw new Error(answer.status);
+    expect(JSON.stringify(answer.drawing.tree)).not.toContain('"position"');
   });
 
   it("renders the nesting real writing uses", async () => {
@@ -123,7 +142,7 @@ describe("the limits on rendering", () => {
   it("renders a long note well inside the limit", async () => {
     const section = "## A heading\n\nSome *words* and a [link](https://example.com), then `code`.\n\n```ts\nconst a = 1;\n```\n\n";
     const start = performance.now();
-    await renderMarkdown(section.repeat(600));
+    expect((await drawInProcess(section.repeat(600))).status).toBe("drawn");
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 });

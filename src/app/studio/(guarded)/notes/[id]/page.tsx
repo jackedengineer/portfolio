@@ -14,7 +14,7 @@ import { projects } from "@content/site";
 export const metadata: Metadata = { title: "Edit note" };
 
 // The note is read from the database on each visit, behind the session check.
-export const instant = false;
+export const dynamic = "force-dynamic";
 
 export default async function EditNotePage({ params }: { params: Promise<{ id: string }> }) {
   await requireOwner();
@@ -35,6 +35,7 @@ export default async function EditNotePage({ params }: { params: Promise<{ id: s
       <NoteEditor
         key={note.id}
         note={note}
+        drawn={crypto.randomUUID()}
         projects={projects.map((project) => project.name)}
         // A text the renderer gives up on must not keep the editor from opening: it is here that the text gets fixed.
         preview={await renderForStudio(note.body)}

@@ -42,7 +42,7 @@ import { StateChip } from "./note-list";
 import { Preview } from "./preview";
 import { PublishBar } from "./publish-bar";
 import { SaveProblem, SaveStatus } from "./save-status";
-import { useAutosave } from "./use-autosave";
+import { useNoteDesk } from "./use-note-desk";
 
 // Its own file of script, fetched when an editor page opens. No public page asks for it.
 const MarkdownEditor = lazy(() => import("./markdown-editor").then((module) => ({ default: module.MarkdownEditor })));
@@ -143,25 +143,19 @@ function forgetRestored(id: NoteId): boolean {
 
 type Props = {
   note: EditableNote;
+  /** This drawing of the page's own mark, so the desk can tell a fresh page from one Back brought (desk.ts). */
+  drawn: string;
   /** The names a note can be filed under. */
   projects: string[];
   /** The note's text, rendered on the server for the preview's first showing, or why it could not be. */
   preview: StudioRender;
 };
 
-export function NoteEditor({ note, projects, preview }: Props) {
+export function NoteEditor({ note, drawn, projects, preview }: Props) {
   const id = useId();
   const router = useRouter();
   const hydrated = useHydrated();
-  const [fields, setFields] = useState<DraftFields>({
-    title: note.title,
-    summary: note.summary,
-    topic: note.topic,
-    project: note.project,
-    body: note.body,
-  });
   const [deleting, setDeleting] = useState(false);
-  const [deleted, setDeleted] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   /** Which half is on screen where there is room for one. A wide screen shows both and ignores this. */
   const [half, setHalf] = useState<"write" | "side">("write");
@@ -169,7 +163,8 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const [side, setSide] = useState<"preview" | "history">("preview");
   /** Good news that is worth a line on the page: a restore that worked. */
   const [done, setDone] = useState("");
-  const { state, trouble, said, say, stored, store, edit, saveNow, unsaved, version, stop } = useAutosave(note);
+  const desk = useNoteDesk(note, drawn);
+  const { fields, deleted, state, trouble, said, say, stored, store, saveNow, unsaved, version, stop } = desk;
   /** The entry number. A note gets one the first time it is published, and from then on it cannot be deleted. */
   const { no, addressChosen } = stored;
   /** How many times this page has published or unpublished the note. The history is read again after each. */
@@ -180,17 +175,14 @@ export function NoteEditor({ note, projects, preview }: Props) {
   const historyPanel = useRef<HTMLElement>(null);
   const deleteQuestion = useRef<HTMLDialogElement>(null);
 
-  // Built from the newest fields and not from the last render's, so two changes before a render both count.
-  const newest = useRef(fields);
+  // Built from the desk's newest fields and not from the last render's, so two changes before a render both count.
+  const { edit, view } = desk;
   const change = useCallback(
     (patch: Partial<DraftFields>) => {
-      const next = { ...newest.current, ...patch };
-      newest.current = next;
-      setFields(next);
       setDone("");
-      edit(next);
+      edit({ ...view().fields, ...patch });
     },
-    [edit],
+    [edit, view],
   );
   const changeBody = useCallback((body: string) => change({ body }), [change]);
 
@@ -242,7 +234,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
     async function leaveFor(href: string) {
       await saveNow();
       if (unsaved() && !window.confirm(LEAVE_QUESTION)) return;
-      // The page is hidden, not thrown away, and keeps trying to save: Back finds the text still here.
+      // The note's desk keeps the text, and keeps trying to save: Back finds it still here.
       router.push(href);
     }
     function onClick(event: MouseEvent) {
@@ -357,9 +349,8 @@ export function NoteEditor({ note, projects, preview }: Props) {
     );
     // A note that is already gone is what was asked for.
     if (outcome.status === "deleted" || outcome.status === "not-found") {
-      stop();
-      // Remembered, because Back shows this same page again and it must not be an editor then.
-      setDeleted(true);
+      // Remembered on the desk, because Back shows this page again from its first copy, and it must not be an editor then.
+      desk.markDeleted();
       router.push("/studio");
       return;
     }
@@ -529,6 +520,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
               {hydrated ? (
                 <MarkdownEditor
                   initialText={fields.body}
+                  memory={desk}
                   labelledBy={`${id}-body-label`}
                   invalid={tooLong}
                   problemId={`${id}-body-problem`}
@@ -595,7 +587,7 @@ export function NoteEditor({ note, projects, preview }: Props) {
         <div className={`preview-pane min-w-0 ${half === "side" ? "" : "max-lg:hidden"}`}>
           {/* The preview stays mounted while the history is open, so it has not fallen behind when it comes back. */}
           <div hidden={side !== "preview"}>
-            <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} />
+            <Preview title={fields.title} summary={fields.summary} body={fields.body} initial={preview} initialBody={note.body} />
           </div>
           {side === "history" && <History ref={historyPanel} noteId={note.id} changes={publishings} restore={restore} />}
         </div>

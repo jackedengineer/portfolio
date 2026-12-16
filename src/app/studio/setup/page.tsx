@@ -8,8 +8,8 @@ import { countPasskeys } from "@/server/auth/enrolment";
 
 export const metadata: Metadata = { title: "Set up" };
 
-// Whether enrolment is open is read from the database on each visit, so this page waits for it.
-export const instant = false;
+// Whether enrolment is open is read from the database on each visit.
+export const dynamic = "force-dynamic";
 
 export default async function SetupPage() {
   const closed = (await countPasskeys(getDb())) > 0;

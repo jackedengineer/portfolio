@@ -1,5 +1,6 @@
-import { RENDER_BUDGET_MS, RenderRefused, renderMarkdown } from "@/lib/markdown";
-import { errorCode, logEvent } from "@/server/log";
+import { pageOf } from "@/lib/markdown";
+import { RENDER_BUDGET_MS } from "@/lib/markdown-shared";
+import { draw } from "@/server/render/draw";
 
 import type { StudioRender } from "./types";
 
@@ -10,20 +11,13 @@ import type { StudioRender } from "./types";
 export const PUBLISH_BUDGET_MS = RENDER_BUDGET_MS / 2;
 
 /**
- * Render text for the studio with the function the public page uses, so what
- * the owner sees cannot drift from what readers will. A text the renderer
- * gives up on is an answer here and not an error: the editor has to open all
- * the same, or the text could never be changed.
+ * Draw text for the studio with the function the public page uses, so what
+ * the owner sees cannot drift from what readers will. A text that cannot be
+ * drawn is an answer here and not an error: the editor has to open all the
+ * same, or the text could never be changed. draw() logs why.
  */
 export async function renderForStudio(body: string, withinMs = RENDER_BUDGET_MS): Promise<StudioRender> {
-  try {
-    return { status: "rendered", content: (await renderMarkdown(body, { withinMs })).content };
-  } catch (error) {
-    if (error instanceof RenderRefused) {
-      logEvent("note.render", { outcome: "too-heavy", why: error.reason, length: body.length });
-      return { status: "too-heavy" };
-    }
-    logEvent("note.render", { outcome: "failed", code: errorCode(error) });
-    return { status: "failed" };
-  }
+  const outcome = await draw(body, { withinMs });
+  if (outcome.status === "drawn") return { status: "rendered", content: pageOf(outcome.drawing).content };
+  return { status: outcome.status === "too-heavy" ? "too-heavy" : "failed" };
 }

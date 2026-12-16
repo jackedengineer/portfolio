@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { connect } from "@/db/connect";
-import { createNote, getNote } from "@/server/notes/notes";
+import { createNote, getNote, saveDraft } from "@/server/notes/notes";
 
 import { OWNER_STATE } from "./data";
 
@@ -19,6 +19,19 @@ const { db, pool } = connect(url);
 test.afterAll(() => pool.end());
 
 const saved = (page: Page) => expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible();
+
+/**
+ * Gets the unsaved text stored once the site is back. The page also retries on
+ * its own, and under load that retry can land first and take "Try now" away
+ * mid-click, so either way counts. Pressing the button is tested in editor.spec.
+ */
+async function sendAgain(page: Page) {
+  const tryNow = page.getByRole("button", { name: "Try now" });
+  await expect(async () => {
+    if (await tryNow.isVisible()) await tryNow.click({ timeout: 1_000 });
+    await expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
 const problems = (page: Page) => page.getByRole("main").getByRole("alert").filter({ hasText: /\S/ });
 
 async function writeAndLeave(page: Page, title: string) {
@@ -53,6 +66,39 @@ test.describe("coming back to a note", () => {
 
     await expect(problems(page)).toHaveCount(0);
     expect((await getNote(db, note.id))?.body).toBe("First sentence. Second sentence. Third sentence.");
+  });
+
+  test("by the Back button: the preview shows the text as it was left, not as the page was first drawn", async ({ page }) => {
+    await writeAndLeave(page, "Previewed after Back");
+
+    await page.goBack();
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("First sentence. Second sentence.");
+    await expect(page.getByRole("region", { name: "Preview" }).locator(".note-body")).toHaveText("First sentence. Second sentence.");
+  });
+
+  test("by its link in the list after another tab published it: it shows the note as public", async ({ page, context }) => {
+    // Publishing changes where the note stands but not its version, so the version alone cannot tell this tab.
+    const title = "Published from another tab";
+    const created = await createNote(db, { title });
+    const fields = { title, summary: "Ready to publish.", topic: null, project: null, body: "Some text." };
+    expect((await saveDraft(db, { id: created.id, baseVersion: created.version, fields })).ok).toBe(true);
+    const note = created;
+    await page.goto(`/studio/notes/${note.id}`);
+    await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Some text.");
+    await page.getByRole("link", { name: "All notes" }).click();
+    await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto(`/studio/notes/${note.id}`);
+    const publishing = other.getByRole("region", { name: "Publishing" });
+    await publishing.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(publishing.getByRole("button", { name: "Unpublish" })).toBeVisible();
+    await other.close();
+
+    await page.getByRole("link", { name: /Published from another tab/ }).click();
+    const here = page.getByRole("region", { name: "Publishing" });
+    await expect(here.getByRole("button", { name: "Unpublish" })).toBeVisible();
+    await expect(here.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0);
   });
 
   test("by its link in the list: the text is as it was left, and what is typed next is saved", async ({ page }) => {
@@ -99,9 +145,9 @@ test.describe("coming back to a note", () => {
     await page.goBack();
     await expect(page.getByRole("textbox", { name: "Text" })).toHaveText("Typed while the site was away.");
     await expect(problems(page)).toContainText("did not reach the site");
+    await expect(page.getByRole("button", { name: "Try now" })).toBeVisible();
     await page.unroute(away);
-    await page.getByRole("button", { name: "Try now" }).click();
-    await saved(page);
+    await sendAgain(page);
     expect((await getNote(db, note.id))?.body).toBe("Typed while the site was away.");
   });
 
@@ -128,8 +174,7 @@ test.describe("coming back to a note", () => {
     // Once the text is stored, there is nothing to ask about.
     await page.unroute(away);
     await page.goBack();
-    await page.getByRole("button", { name: "Try now" }).click();
-    await saved(page);
+    await sendAgain(page);
     await page.goForward();
     await expect(page.getByRole("heading", { name: "Notes" })).toBeVisible();
     let askedAgain = false;
