@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Request, test } from "@playwright/test";
 
 import { connect } from "@/db/connect";
 import { createNote, getNote, saveDraft } from "@/server/notes/notes";
@@ -6,10 +6,10 @@ import { createNote, getNote, saveDraft } from "@/server/notes/notes";
 import { OWNER_STATE } from "./data";
 
 /*
-  The framework does not throw a page away when it is left. It hides it, state
-  and all, and shows the same page again on the way back. So an editor has to
-  carry on correctly after being hidden: these tests leave a note and return.
-  https://nextjs.org/docs/app/guides/preserving-ui-state
+  The framework takes a page down when it is left, and Back draws it again from
+  the copy it first drew. The note's text and its saving live outside the page
+  (src/components/studio/desk.ts), so an editor has to carry on correctly when
+  it comes back: these tests leave a note and return.
 */
 
 const url = process.env.E2E_DATABASE_URL;
@@ -27,10 +27,60 @@ const saved = (page: Page) => expect(page.getByRole("main").getByText(/^Saved at
  */
 async function sendAgain(page: Page) {
   const tryNow = page.getByRole("button", { name: "Try now" });
-  await expect(async () => {
-    if (await tryNow.isVisible()) await tryNow.click({ timeout: 1_000 });
-    await expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+  const actions = watchActions(page);
+  try {
+    await expect(async () => {
+      if (await tryNow.isVisible()) await tryNow.click({ timeout: 1_000 });
+      await expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+  } catch (error) {
+    // This has failed on CI and nowhere else, so a failure says all it can: what the page showed, and what it sent.
+    throw new Error(`The text was not stored again. ${await describeSaving(page)} Server actions: ${actions.seen()}.`, {
+      cause: error,
+    });
+  } finally {
+    actions.stop();
+  }
+}
+
+/** The server actions a page sends from now on, and how each ended, with the seconds since. */
+function watchActions(page: Page) {
+  const start = Date.now();
+  const seen: string[] = [];
+  const isAction = (request: Request) => request.method() === "POST" && request.headers()["next-action"] !== undefined;
+  const say = (request: Request, what: string) => {
+    const kind = request.postData()?.includes("baseVersion") ? "save" : "other";
+    seen.push(`${((Date.now() - start) / 1000).toFixed(1)}s ${kind} ${what}`);
+  };
+  const sent = (request: Request) => isAction(request) && say(request, "sent");
+  const answered = (request: Request) => isAction(request) && say(request, "answered");
+  const failed = (request: Request) => isAction(request) && say(request, `failed (${request.failure()?.errorText})`);
+  page.on("request", sent);
+  page.on("requestfinished", answered);
+  page.on("requestfailed", failed);
+  return {
+    seen: () => seen.join(", ") || "none",
+    stop() {
+      page.off("request", sent);
+      page.off("requestfinished", answered);
+      page.off("requestfailed", failed);
+    },
+  };
+}
+
+/** The save line, the problem notice and the address, as the page shows them now. */
+async function describeSaving(page: Page): Promise<string> {
+  const read = (value: Promise<string | null>) => value.catch(() => null);
+  const line = page.locator(".save-status");
+  const phase = await read(line.getAttribute("data-phase", { timeout: 1_000 }));
+  const status = await read(line.textContent({ timeout: 1_000 }));
+  const notice = await read(problems(page).first().textContent({ timeout: 1_000 }));
+  const tryNow = await page.getByRole("button", { name: "Try now" }).isVisible();
+  return [
+    `The save line was ${phase === null ? "not there" : `"${status?.trim()}" (${phase})`}.`,
+    `The notice was ${notice === null ? "not there" : `"${notice.trim()}"`}, and "Try now" was ${tryNow ? "" : "not "}shown.`,
+    `The address was ${new URL(page.url()).pathname}.`,
+  ].join(" ");
 }
 const problems = (page: Page) => page.getByRole("main").getByRole("alert").filter({ hasText: /\S/ });
 
