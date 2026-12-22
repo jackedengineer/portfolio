@@ -12,6 +12,16 @@ test.describe("what a reader sees", () => {
     await expect(rows.last()).toContainText("No. 001");
   });
 
+  test("the portfolio offers the contact email and shows nothing left unfilled", async ({ page }) => {
+    await page.goto(`${SITE}/`);
+    const email = page.locator("#contact").getByRole("link", { name: "Email trainwithchirag@gmail.com" });
+    await expect(email).toHaveAttribute("href", "mailto:trainwithchirag@gmail.com");
+    await expect(page.locator("main")).not.toContainText(/\[(?:YOUR EMAIL|PDF|kg)\]/);
+    // No résumé and no lifts yet, so neither the link nor the table is there at all.
+    await expect(page.locator("#contact").getByText("Résumé")).toHaveCount(0);
+    await expect(page.locator("#about table")).toHaveCount(0);
+  });
+
   test("every note link on the portfolio names the note's address on the blog", async ({ page }) => {
     await page.goto(`${SITE}/`);
     const links = page.locator(`a[href*="/notes"], a[href^="${BLOG}/"]`);
