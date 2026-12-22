@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { connect } from "@/db/connect";
 import { notes } from "@/db/schema";
-import { createNote, saveDraft } from "@/server/notes/notes";
+import { createNote, getNote, saveDraft } from "@/server/notes/notes";
 
 import { BLOG, OWNER_STATE } from "./data";
 
@@ -20,7 +20,7 @@ test.describe("the preview", () => {
   test.use({ storageState: OWNER_STATE, viewport: { width: 1440, height: 900 } });
 
   test("shows a note exactly as the public page does", async ({ page, context }) => {
-    const [sample] = await db.select({ id: notes.id }).from(notes).where(eq(notes.slug, SAMPLE));
+    const [sample] = await db.select({ id: notes.id, body: notes.body }).from(notes).where(eq(notes.slug, SAMPLE));
     const reader = await context.newPage();
     await reader.goto(`${BLOG}/${SAMPLE}`);
     const published = await bodyHtml(reader);
@@ -37,6 +37,9 @@ test.describe("the preview", () => {
     await expect(page.getByRole("region", { name: "Preview" }).locator(".note-body")).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("Backspace");
     await expect.poll(() => bodyHtml(page)).toBe(published);
+    // The sample is shared with later tests. The "x" may have been saved, so the test ends once the text is back.
+    await expect(page.getByRole("main").getByText(/^Saved at \d/)).toBeVisible();
+    expect((await getNote(db, sample.id))?.body).toBe(sample.body);
   });
 
   test("follows the text within about half a second of pausing", async ({ page }) => {

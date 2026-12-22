@@ -236,7 +236,10 @@ test.describe("the editor", () => {
   });
 
   test("says a published note has unpublished changes only while its text differs from the public text", async ({ page }) => {
-    const [sample] = await db.select({ id: notes.id }).from(notes).where(eq(notes.slug, "cite-the-page-or-dont-answer"));
+    const [sample] = await db
+      .select({ id: notes.id, body: notes.body })
+      .from(notes)
+      .where(eq(notes.slug, "cite-the-page-or-dont-answer"));
     await page.goto(`/studio/notes/${sample.id}`);
     const bar = page.locator(".editor-bar");
     await expect(bar.getByText("State: Published", { exact: true })).toBeVisible();
@@ -248,6 +251,9 @@ test.describe("the editor", () => {
 
     await page.keyboard.press("Backspace");
     await expect(bar.getByText("State: Published", { exact: true })).toBeVisible();
+    // The sample is shared with later tests. The "x" may have been saved, so the test ends once the text is back.
+    await expect(page.getByText(/^Saved at \d/)).toBeVisible();
+    expect((await getNote(db, sample.id))?.body).toBe(sample.body);
   });
 
   test.describe("the Markdown editor", () => {
